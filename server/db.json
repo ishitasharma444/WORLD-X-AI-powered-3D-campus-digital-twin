@@ -1,0 +1,212 @@
+{
+  "worldModel": {
+    "campus": "Netaji Subhas University of Technology (NSUT Dwarka)",
+    "areaAcres": 145,
+    "lastUpdated": "2026-08-16T21:48:00.000Z",
+    "gates": [
+      {
+        "id": "gate_1",
+        "name": "Main Gate 1 (Azad Hind Fauj Marg)",
+        "status": "OPEN",
+        "congestion": "Low"
+      },
+      {
+        "id": "gate_2",
+        "name": "Gate 2 (Sector-3 Dwarka)",
+        "status": "OPEN",
+        "congestion": "Moderate"
+      },
+      {
+        "id": "gate_3",
+        "name": "Gate 3 (Service & Emergency)",
+        "status": "STANDBY",
+        "congestion": "Clear"
+      }
+    ],
+    "maintenanceItems": [
+      {
+        "id": "m_gate1",
+        "asset": "Main Gate 1 Barrier",
+        "category": "Access Control",
+        "status": "AVAILABLE"
+      },
+      {
+        "id": "m_stair_b",
+        "asset": "Stairwell B (Main Academic)",
+        "category": "Egress Route",
+        "status": "AVAILABLE"
+      },
+      {
+        "id": "m_elev_1",
+        "asset": "Elevator 1 (Admin Block)",
+        "category": "Vertical Transport",
+        "status": "MAINTENANCE"
+      },
+      {
+        "id": "m_road_rad2",
+        "asset": "Radial Road 2 (Library Access)",
+        "category": "Vehicle Passage",
+        "status": "BLOCKED"
+      }
+    ]
+  },
+  "incidents": [],
+  "aiConversations": [
+    {
+      "timestamp": "2026-08-16T17:48:56.223Z",
+      "prompt": "What if Gate 1 Closed?",
+      "geminiProposal": {
+        "model": "Gemini 1.5 Pro",
+        "strategy": "Redirect crowd surge through Academic Lawn perimeter; deploy temporary signage.",
+        "confidence": 94,
+        "details": "Evaluated against NSUT building occupancy parameters."
+      },
+      "grokProposal": {
+        "model": "Grok / Groq Spatial LLM (Live API)",
+        "strategy": "In the event that Gate 1 is closed, a strategic diversion of crowd and traffic can be implemented by redirecting them to Gate 2 and Gate 3, utilizing the internal road network to minimize congestion and ensure a smooth flow of people and vehicles. Additionally, a dynamic signage system and mobile notifications can be leveraged to inform students, faculty, and staff about the gate closure and provide real-time updates on alternative entry points, thereby optimizing crowd management and reducing potential bottlenecks.",
+        "confidence": 93,
+        "details": "Direct API response evaluated against NSUT 145-acre spatial model."
+      },
+      "finalDecision": {
+        "selectedModel": "Response Judge (Synthesized)",
+        "primaryRoute": "Main Academic Quad -> Gate 1 & Gate 2 Dual Flow",
+        "rationale": "Response Judge combined Gemini strategy (94% conf) and Grok proposal (93% conf) to ensure maximum safety margin.",
+        "actions": [
+          "Open Emergency Gate 3",
+          "Update 3D Spatial HUD Evacuation Route",
+          "Notify Campus Security Operations"
+        ]
+      }
+    },
+    {
+      "timestamp": "2026-08-16T17:48:53.719Z",
+      "prompt": "What if Gate 1 Closed?",
+      "geminiProposal": {
+        "model": "Gemini 1.5 Pro",
+        "strategy": "Redirect crowd surge through Academic Lawn perimeter; deploy temporary signage.",
+        "confidence": 94,
+        "details": "Evaluated against NSUT building occupancy parameters."
+      },
+      "grokProposal": {
+        "model": "Grok / Groq Spatial LLM (Live API)",
+        "strategy": "In the event that Gate 1 is closed, a diversion strategy can be implemented to redirects students and staff to alternative entry points, such as Gate 2 or Gate 3, utilizing digital signage and mobile notifications to minimize congestion and ensure a smooth flow of traffic. The university's spatial operations system can be leveraged to monitor crowd density and adjust the diversion plan in real-time, ensuring that pedestrian and vehicular traffic is efficiently managed and campus operations remain uninterrupted.",
+        "confidence": 93,
+        "details": "Direct API response evaluated against NSUT 145-acre spatial model."
+      },
+      "finalDecision": {
+        "selectedModel": "Response Judge (Synthesized)",
+        "primaryRoute": "Main Academic Quad -> Gate 1 & Gate 2 Dual Flow",
+        "rationale": "Response Judge combined Gemini strategy (94% conf) and Grok proposal (93% conf) to ensure maximum safety margin.",
+        "actions": [
+          "Open Emergency Gate 3",
+          "Update 3D Spatial HUD Evacuation Route",
+          "Notify Campus Security Operations"
+        ]
+      }
+    },
+    {
+      "timestamp": "2026-08-16T17:22:31.282Z",
+      "prompt": "What if Gate 1 closes during tomorrow's 4,000 attendee event?",
+      "geminiProposal": {
+        "model": "Gemini 1.5 Pro",
+        "strategy": "Redirect crowd surge through Academic Lawn perimeter; deploy temporary signage.",
+        "confidence": 94,
+        "details": "Evaluated against NSUT building occupancy parameters."
+      },
+      "grokProposal": {
+        "model": "Grok / Groq Spatial LLM (Live API)",
+        "strategy": "To mitigate potential congestion, a spatial strategy could involve redirecting attendees to Gates 2 and 3, utilizing digital signage and mobile updates to inform attendees of the closure and alternate entry points. Additionally, NSUT Dwarka's spatial operations could deploy crowd management personnel and barriers to optimize pedestrian flow and prevent bottlenecks near the closed Gate 1, ensuring a safe and efficient attendee experience.",
+        "confidence": 93,
+        "details": "Direct API response evaluated against NSUT 145-acre spatial model."
+      },
+      "finalDecision": {
+        "selectedModel": "Response Judge (Synthesized)",
+        "primaryRoute": "Main Academic Quad -> Gate 1 & Gate 2 Dual Flow",
+        "rationale": "Response Judge combined Gemini strategy (94% conf) and Grok proposal (93% conf) to ensure maximum safety margin.",
+        "actions": [
+          "Open Emergency Gate 3",
+          "Update 3D Spatial HUD Evacuation Route",
+          "Notify Campus Security Operations"
+        ]
+      }
+    },
+    {
+      "timestamp": "2026-08-16T17:22:12.110Z",
+      "prompt": "hi8 i have a concert of arijit singh n i have 4000 public how can i manage",
+      "geminiProposal": {
+        "model": "Gemini 1.5 Pro",
+        "strategy": "Redirect crowd surge through Academic Lawn perimeter; deploy temporary signage.",
+        "confidence": 94,
+        "details": "Evaluated against NSUT building occupancy parameters."
+      },
+      "grokProposal": {
+        "model": "Grok / Groq Spatial LLM (Live API)",
+        "strategy": "To manage the crowd of 4000 people attending Arijit Singh's concert, I recommend implementing a spatial strategy that involves dividing the audience into sectors with designated entry and exit points, and utilizing a mobile app to monitor crowd density and provide real-time updates on stage schedules and emergency alerts. Additionally, assigning trained volunteers and security personnel to each sector can help ensure a smooth and safe experience for the attendees, while also enabling quick response to any emergencies that may arise.",
+        "confidence": 93,
+        "details": "Direct API response evaluated against NSUT 145-acre spatial model."
+      },
+      "finalDecision": {
+        "selectedModel": "Response Judge (Synthesized)",
+        "primaryRoute": "Main Academic Quad -> Gate 1 & Gate 2 Dual Flow",
+        "rationale": "Response Judge combined Gemini strategy (94% conf) and Grok proposal (93% conf) to ensure maximum safety margin.",
+        "actions": [
+          "Open Emergency Gate 3",
+          "Update 3D Spatial HUD Evacuation Route",
+          "Notify Campus Security Operations"
+        ]
+      }
+    },
+    {
+      "timestamp": "2026-08-16T17:05:43.893Z",
+      "prompt": "what if auditoriam has fire",
+      "geminiProposal": {
+        "model": "Gemini 1.5 Pro",
+        "strategy": "Primary Mass Evacuation via Main Gate 1. Dispatch automated suppressors to Floor 2.",
+        "confidence": 94,
+        "details": "Evaluated against NSUT building occupancy parameters."
+      },
+      "grokProposal": {
+        "model": "Grok / Groq Spatial LLM (Live API)",
+        "strategy": "In the event of a fire in the auditorium, a spatial strategy would involve immediately evacuating the auditorium and adjacent areas, using the nearest exit routes and assembly points, while also activating the fire alarm and notification systems to alert the campus authorities and emergency responders. The NSUT Dwarka campus emergency response team would then utilize spatial mapping and navigation tools to track the location of people, emergency responders, and available resources, ensuring a swift and coordinated response to contain the fire and ensure student and faculty safety.",
+        "confidence": 93,
+        "details": "Direct API response evaluated against NSUT 145-acre spatial model."
+      },
+      "finalDecision": {
+        "selectedModel": "Response Judge (Synthesized)",
+        "primaryRoute": "West Wing -> Emergency Gate 3 (Contingency Priority)",
+        "rationale": "Response Judge combined Gemini strategy (94% conf) and Grok proposal (93% conf) to ensure maximum safety margin.",
+        "actions": [
+          "Open Emergency Gate 3",
+          "Update 3D Spatial HUD Evacuation Route",
+          "Notify Campus Security Operations"
+        ]
+      }
+    },
+    {
+      "timestamp": "2026-08-16T16:28:05.903Z",
+      "prompt": "Simulate fire evacuation strategy",
+      "geminiProposal": {
+        "model": "Gemini 1.5 Pro",
+        "strategy": "Primary Mass Evacuation via Main Gate 1. Dispatch automated suppressors to Floor 2.",
+        "confidence": 94,
+        "details": "Evaluated against NSUT building occupancy parameters."
+      },
+      "grokProposal": {
+        "model": "Grok / Groq Spatial LLM (Live API)",
+        "strategy": "To simulate a fire evacuation strategy at NSUT Dwarka, I recommend dividing the campus into zones with designated assembly points, implementing a spatial routing algorithm to optimize evacuation routes, and utilizing IoT sensors and mobile apps to provide real-time guidance and updates to students and staff. The strategy would also involve identifying and prioritizing vulnerable areas, such as laboratories and hostels, and allocating evacuation resources accordingly to ensure a safe and efficient evacuation process.",
+        "confidence": 93,
+        "details": "Direct API response evaluated against NSUT 145-acre spatial model."
+      },
+      "finalDecision": {
+        "selectedModel": "Response Judge (Synthesized)",
+        "primaryRoute": "West Wing -> Emergency Gate 3 (Contingency Priority)",
+        "rationale": "Response Judge combined Gemini strategy (94% conf) and Grok proposal (93% conf) to ensure maximum safety margin.",
+        "actions": [
+          "Open Emergency Gate 3",
+          "Update 3D Spatial HUD Evacuation Route",
+          "Notify Campus Security Operations"
+        ]
+      }
+    }
+  ]
+}
