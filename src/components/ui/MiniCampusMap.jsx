@@ -3,7 +3,7 @@ import { useCampus } from '../../context/CampusContext';
 import { Map, ChevronDown, ChevronUp, MapPin, Building, ShieldAlert } from 'lucide-react';
 
 export const MiniCampusMap = () => {
-  const { miniMapOpen, setMiniMapOpen, setCameraTarget, incident, BUILDINGS_DATA, CAMPUS_GATES } = useCampus();
+  const { miniMapOpen, setMiniMapOpen, setCameraTarget, incident, incidents, BUILDINGS_DATA, CAMPUS_GATES } = useCampus();
 
   const handleFlyTo = (pos, lookAt = [0, 0, 0]) => {
     setCameraTarget({
@@ -99,13 +99,16 @@ export const MiniCampusMap = () => {
               <circle cx="105" cy="38" r="5" fill="#f59e0b" className="cursor-pointer" onClick={() => handleFlyTo([110, 0, 40])} />
               <circle cx="-105" cy="-20" r="5" fill="#10b981" className="cursor-pointer" onClick={() => handleFlyTo([-110, 0, -20])} />
 
-              {/* ACTIVE EMERGENCY INCIDENT PIN */}
-              {incident?.active && (
-                <g transform={`translate(${(incident.position || [0, 0, 0])[0]}, ${(incident.position || [0, 0, 0])[2]})`}>
-                  <circle r="8" fill="#ef4444" opacity="0.6" className="animate-ping" />
-                  <circle r="4" fill="#ef4444" />
-                </g>
-              )}
+              {/* ACTIVE EMERGENCY INCIDENT PINS (independent per incident) */}
+              {(incidents || []).filter(i => i.active).map((inc) => {
+                const p = inc.worldPosition || inc.position || [0, 0, 0];
+                return (
+                  <g key={inc.incidentId} transform={`translate(${p[0]}, ${p[2]})`}>
+                    <circle r="8" fill="#ef4444" opacity="0.6" className="animate-ping" />
+                    <circle r="4" fill="#ef4444" />
+                  </g>
+                );
+              })}
             </svg>
 
             <div className="text-[9px] text-slate-400 flex items-center justify-between font-mono pt-1">

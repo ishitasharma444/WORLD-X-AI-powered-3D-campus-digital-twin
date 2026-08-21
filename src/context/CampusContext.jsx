@@ -1,25 +1,100 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { BUILDINGS_DATA, CAMPUS_GATES, INITIAL_MAINTENANCE_ITEMS, EVENT_SCENARIOS, EMERGENCY_TYPES, PARKING_LOTS, ROAD_NETWORK, CAMPUS_WAYPOINTS } from '../data/nsutCampusData';
+
+const INACTIVE_INCIDENT = {
+  active: false,
+  type: 'fire',
+  buildingId: 'main_academic',
+  floorId: 3,
+  roomId: 'room_304',
+  locationName: '',
+  position: [0, 14, 0],
+  worldPosition: [0, 14, 0],
+  severity: 'Critical',
+  currentPlan: 'planA',
+  planABlocked: false,
+  planBBlocked: false,
+  hazardRadius: 8,
+  smokeOpacity: 0.7,
+  pathPointsPlanA: [[0, 14, 0], [-15, 14, 0], [-15, 0, 10], [0, 0, 110]],
+  pathPointsPlanB: [[0, 14, 0], [15, 14, 0], [25, 0, -20], [-110, 0, -20]],
+  pathPointsPlanC: [[0, 14, 0], [0, 24, 0], [100, 0, -70]]
+};
+
+// Deterministic validation: AI is NEVER authoritative for infrastructure availability.
+// If the AI recommends/actions a route through a CLOSED gate, reject and override with a validated alternative.
+function validateAiDecisionAgainstWorldState(data, gatesState, routeValidity, routesState) {
+  if (!data) return data;
+  const closedGates = gatesState.filter(g => g.status !== 'OPEN').map(g => g.id);
+  if (closedGates.length === 0) return data;
+
+  const actionGate = (rid) => {
+    if (rid === 'gate_1') return 'gate_1';
+    if (rid === 'gate_2') return 'gate_2';
+    if (rid === 'gate_3') return 'gate_3';
+    if (rid === 'planB' || rid === 'planb') return 'gate_1';
+    if (rid === 'planA' || rid === 'plana') return 'gate_2';
+    if (rid === 'planC' || rid === 'planc') return 'gate_3';
+    return null;
+  };
+
+  let rejected = false;
+  let reason = '';
+
+  if (data.finalDecision && data.finalDecision.primaryRoute &&
+      closedGates.some(id => String(data.finalDecision.primaryRoute).toLowerCase().includes(id.replace('_', ' ')))) {
+    rejected = true;
+    reason = `AI recommended a route through CLOSED ${closedGates.join(', ')}. Overridden by deterministic world state.`;
+  }
+
+  const safeActions = (data.actions || []).filter(a => {
+    const g = actionGate(a.routeId);
+    if (g && closedGates.includes(g)) {
+      rejected = true;
+      reason = reason || `AI action targets CLOSED ${g}.`;
+      return false;
+    }
+    return true;
+  });
+
+  const validRoute = Object.values(routesState).find(r => routeValidity[r.id]);
+  const overriddenDecision = rejected ? {
+    selectedModel: 'Response Judge (Deterministic Override)',
+    primaryRoute: validRoute ? `${validRoute.name} via ${(validRoute.usesGates || []).join('/').toUpperCase()}` : 'No valid route available',
+    rationale: reason + ' Deterministic world state is authoritative.',
+    actions: ['Use validated route', 'Do not route through closed infrastructure']
+  } : data.finalDecision;
+
+  return { ...data, finalDecision: overriddenDecision, actions: safeActions, validation: { rejected, reason } };
+}
 
 const CampusContext = createContext();
 
 export const CampusProvider = ({ children }) => {
+  // ====== ALL STATE DECLARATIONS ======
+  
   // App Phase: 'landing', 'initializing', 'workspace'
   const [appPhase, setAppPhase] = useState('landing');
-  
+   
   // Active Mode: 'campus', 'events', 'emergency', 'maintenance', 'measure', 'update', 'analytics', 'ai'
   const [activeMode, setActiveMode] = useState('campus');
-  
+   
   // Theme: 'dark' | 'light'
   const [theme, setTheme] = useState('dark');
-  
+   
   // Selection & Hover States
   const [selectedBuilding, setSelectedBuilding] = useState(null);
   const [selectedFloor, setSelectedFloor] = useState(null);
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [hoveredRoom, setHoveredRoom] = useState(null);
   const [selectedGate, setSelectedGate] = useState(null);
-  
+
+  // Canonical selected target (source of truth for incident world position)
+  const [selectedTarget, setSelectedTarget] = useState(null);
+
+  // TEMP DEBUG: exact raw raycast click point (world space) for runtime verification
+  const [debugRawClick, setDebugRawClick] = useState(null);
+   
   // 3D Context Menu State
   const [contextMenu, setContextMenu] = useState({ active: false, x: 0, y: 0, target: null });
 
@@ -27,7 +102,7 @@ export const CampusProvider = ({ children }) => {
   const [xrayMode, setXrayMode] = useState(false);
   const [wireframeOnly, setWireframeOnly] = useState(false);
   const [activeFloorLevel, setActiveFloorLevel] = useState(null);
-  
+   
   // Camera Control State
   const [cameraTarget, setCameraTarget] = useState({ position: [0, 2, 0], lookAt: [0, 0, 0], fov: 45 });
   const [cameraPreset, setCameraPreset] = useState('overview');
@@ -54,15 +129,6 @@ export const CampusProvider = ({ children }) => {
 
   // Live Clock Display Ticker
   const [clockString, setClockString] = useState('17:42:36 | 16 Aug 2026 Sun');
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      const now = new Date();
-      const timeStr = now.toTimeString().split(' ')[0];
-      setClockString(`${timeStr} | 16 Aug 2026 Sun`);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   // Timeline & Simulation Speed Controls (00:00 to 02:00 timeline scrubber)
   const [timeline, setTimeline] = useState({
@@ -146,6 +212,14 @@ export const CampusProvider = ({ children }) => {
     vehicleRatio: { cars: 60, bikes: 25, other: 15 }
   });
 
+  // Traffic & Road Network State
+  const [roadState, setRoadState] = useState(ROAD_NETWORK);
+  const [maintenanceItems, setMaintenanceItems] = useState(INITIAL_MAINTENANCE_ITEMS);
+  const [gatesState, setGatesState] = useState(CAMPUS_GATES);
+
+  // Parking State (Parking A & B dynamic slots & vehicle occupancy)
+  const [parkingState, setParkingState] = useState(PARKING_LOTS);
+
   // 5. Safest Route A/B/C Generator State (Requirement 15 & 16!)
   const [activeSelectedRoute, setActiveSelectedRoute] = useState('routeA');
   const [routesState, setRoutesState] = useState({
@@ -156,6 +230,7 @@ export const CampusProvider = ({ children }) => {
       time: '4 min 18 sec',
       risk: 'LOW',
       capacity: '900 / min',
+      usesGates: ['gate_2'],
       description: 'Room 304 → West Corridor → Staircase C → Ground Floor → Gate 2 → Assembly Area A',
       points: [[0, 14, 0], [-15, 14, 0], [-15, 0, 10], [50, 0, 20], [110, 0, 40]]
     },
@@ -166,6 +241,7 @@ export const CampusProvider = ({ children }) => {
       time: '3 min 10 sec',
       risk: 'MEDIUM',
       capacity: '650 / min',
+      usesGates: ['gate_1'],
       description: 'Room 304 → Central Staircase B → Main Foyer → Gate 1',
       points: [[0, 14, 0], [0, 14, 10], [0, 0, 10], [0, 0, 110]]
     },
@@ -176,6 +252,7 @@ export const CampusProvider = ({ children }) => {
       time: '5 min 05 sec',
       risk: 'LOW',
       capacity: '1,200 / min',
+      usesGates: ['gate_3'],
       description: 'Room 304 → East Wing → Roof Helipad Access → Sports Ground Egress',
       points: [[0, 14, 0], [25, 14, 0], [25, 24, 0], [100, 0, -70]]
     }
@@ -195,37 +272,11 @@ export const CampusProvider = ({ children }) => {
     status: 'SAFE' // 'SAFE', 'UNSAFE'
   });
 
-  // Emergency Incident State
-  const [incident, setIncident] = useState({
-    active: false,
-    type: 'fire',
-    buildingId: 'main_academic',
-    roomId: 'room_304',
-    locationName: 'Robotics & AI Suite 304 (Main Academic Block, Floor 3)',
-    position: [0, 14, 0],
-    severity: 'Critical',
-    currentPlan: 'planA',
-    planABlocked: false,
-    planBBlocked: false,
-    hazardRadius: 8,
-    smokeOpacity: 0.7,
-    pathPointsPlanA: [[0, 14, 0], [-15, 14, 0], [-15, 0, 10], [0, 0, 110]],
-    pathPointsPlanB: [[0, 14, 0], [15, 14, 0], [25, 0, -20], [-110, 0, -20]],
-    pathPointsPlanC: [[0, 14, 0], [0, 24, 0], [100, 0, -70]]
-  });
+  // Emergency Incident State (independent per-incident array; source of truth = selected world position)
+  const [incidents, setIncidents] = useState([]);
 
   // Flood Water Level Simulation State (0% to 100%)
   const [floodLevel, setFloodLevel] = useState(0); // 0% to 100%
-
-  // Parking State (Parking A & B dynamic slots & vehicle occupancy)
-  const [parkingState, setParkingState] = useState(PARKING_LOTS);
-
-  // Traffic & Road Network State
-  const [roadState, setRoadState] = useState(ROAD_NETWORK);
-
-  // Maintenance Persistent State
-  const [maintenanceItems, setMaintenanceItems] = useState(INITIAL_MAINTENANCE_ITEMS);
-  const [gatesState, setGatesState] = useState(CAMPUS_GATES);
 
   // Measure Tool State
   const [measureActive, setMeasureActive] = useState(false);
@@ -254,6 +305,56 @@ export const CampusProvider = ({ children }) => {
     finalDecision: null,
     history: []
   });
+
+  // ====== DERIVED VALUES ======
+  
+  // Derived active incident (first active) for backward-compatible single-incident consumers
+  const incident = useMemo(() => incidents.find(i => i.active) || INACTIVE_INCIDENT, [incidents]);
+
+  // ====== MEMOIZED/CALLBACK FUNCTIONS THAT DEPEND ON STATE ======
+  
+  // 5b. DETERMINISTIC ROUTE VALIDATION (operational world state is authoritative)
+  // A route is valid only if every gate it depends on is currently OPEN.
+  const isGateOpen = (gateId) => {
+    const g = gatesState.find(x => x.id === gateId);
+    return g ? g.status === 'OPEN' : false;
+  };
+
+  const routeValidity = useMemo(() => {
+    const result = {};
+    Object.values(routesState).forEach(r => {
+      const gates = r.usesGates || [];
+      result[r.id] = gates.length === 0 ? true : gates.every(isGateOpen);
+    });
+    return result;
+  }, [routesState, gatesState]);
+
+  // Canonical normalized operational world state (single source of truth for AI + engine).
+  const getWorldState = useCallback(() => ({
+    gates: gatesState,
+    roads: roadState,
+    maintenance: maintenanceItems,
+    parking: parkingState,
+    incidents: incidents.filter(i => i.active),
+    routes: Object.values(routesState).map(r => ({
+      id: r.id,
+      name: r.name,
+      usesGates: r.usesGates || [],
+      valid: routeValidity[r.id]
+    })),
+    validRouteIds: Object.keys(routeValidity).filter(id => routeValidity[id])
+  }), [gatesState, roadState, maintenanceItems, parkingState, incidents, routesState, routeValidity]);
+
+  // ====== EFFECT HOOKS ======
+  
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = new Date();
+      const timeStr = now.toTimeString().split(' ')[0];
+      setClockString(`${timeStr} | 16 Aug 2026 Sun`);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Theme Synchronizer
   useEffect(() => {
@@ -284,26 +385,54 @@ export const CampusProvider = ({ children }) => {
     return () => clearInterval(interval);
   }, [timeline.isPlaying, timeline.speed]);
 
-  // Handle Object Selection
-  const selectBuilding = (building) => {
+  // Auto-reroute: if the selected route becomes invalid (e.g. Gate 1 closed), switch to the first valid route.
+  useEffect(() => {
+    if (!activeSelectedRoute || routeValidity[activeSelectedRoute]) return;
+    const firstValid = Object.keys(routeValidity).find(id => routeValidity[id]);
+    if (firstValid) setActiveSelectedRoute(firstValid);
+  }, [routeValidity, activeSelectedRoute, setActiveSelectedRoute]);
+
+  // ====== EVENT/ACTION FUNCTIONS ======
+  
+  // Handle Object Selection — SELECT ONLY (never moves the camera)
+  const selectBuilding = (building, worldPosition = null) => {
     setSelectedBuilding(building);
     setSelectedRoom(null);
     setSelectedFloor(null);
     if (building) {
-      setCameraTarget({
-        position: [building.position[0] + 40, building.position[1] + 30, building.position[2] + 45],
-        lookAt: building.position,
-        fov: 35
+      const pos = worldPosition || building.position;
+      setSelectedTarget({
+        entityId: building.id,
+        entityType: 'building',
+        buildingId: building.id,
+        buildingName: building.name,
+        floorId: null,
+        roomId: null,
+        semanticName: building.name,
+        worldPosition: [pos[0], pos[1], pos[2]],
+        source: '3d_click'
       });
     }
   };
 
-  const selectRoom = (room, building) => {
+  const selectRoom = (room, building, worldPosition = null) => {
     setSelectedRoom(room);
     if (building) setSelectedBuilding(building);
     if (room) {
       setSelectedFloor(room.floor);
       setActiveFloorLevel(room.floor);
+      const pos = worldPosition || room.pos;
+      setSelectedTarget({
+        entityId: room.id,
+        entityType: 'room',
+        buildingId: building?.id || null,
+        buildingName: building?.name || null,
+        floorId: room.floor || null,
+        roomId: room.id,
+        semanticName: `${room.name}${building ? ` (${building.name})` : ''}`,
+        worldPosition: [pos[0], pos[1], pos[2]],
+        source: '3d_click'
+      });
     }
   };
 
@@ -323,27 +452,43 @@ export const CampusProvider = ({ children }) => {
     ));
   };
 
-  // Trigger Emergency Simulation (Fire, Flood, Crowd)
-  const triggerEmergency = (type = 'fire', location = 'Room 304 (Main Academic Block, Floor 3)') => {
+  // Trigger Emergency Simulation (Fire, Flood, Crowd) — world position comes from the selected target (source of truth)
+  const triggerEmergency = (type = 'fire', location, options = {}) => {
     setActiveMode('emergency');
-    const pos = fireConfig.position || [0, 14, 0];
-    setIncident({
+    const target = selectedTarget;
+    const worldPosition = options.worldPosition
+      || target?.worldPosition
+      || (type === 'flood' ? floodConfig.position : fireConfig.position)
+      || [0, 14, 0];
+
+    const buildingId = target?.buildingId || fireConfig.buildingId || 'main_academic';
+    const roomId = target?.roomId || fireConfig.roomId || 'room_304';
+    const floorId = target?.floorId ?? fireConfig.floor ?? 3;
+    const locationName = location || target?.semanticName || (type === 'flood' ? floodConfig.locationName : fireConfig.locationName);
+
+    const newIncident = {
+      incidentId: `inc_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       active: true,
       type,
-      buildingId: fireConfig.buildingId || 'main_academic',
-      roomId: fireConfig.roomId || 'room_304',
-      locationName: location,
-      position: pos,
+      buildingId,
+      floorId,
+      roomId,
+      worldPosition,
+      locationName,
       severity: fireConfig.intensity || 'Critical',
       currentPlan: 'planA',
       planABlocked: false,
       planBBlocked: false,
       hazardRadius: 8,
       smokeOpacity: 0.7,
-      pathPointsPlanA: [[0, 14, 0], [-15, 14, 0], [-15, 0, 10], [0, 0, 110]],
-      pathPointsPlanB: [[0, 14, 0], [15, 14, 0], [25, 0, -20], [-110, 0, -20]],
-      pathPointsPlanC: [[0, 14, 0], [0, 24, 0], [100, 0, -70]]
-    });
+      pathPointsPlanA: [worldPosition, [-15, 14, 0], [-15, 0, 10], [0, 0, 110]],
+      pathPointsPlanB: [worldPosition, [15, 14, 0], [25, 0, -20], [-110, 0, -20]],
+      pathPointsPlanC: [worldPosition, [0, 24, 0], [100, 0, -70]],
+      timestamp: Date.now(),
+      status: 'ACTIVE'
+    };
+
+    setIncidents(prev => [...prev, newIncident]);
 
     setTimeline(prev => ({ ...prev, currentTime: 0, isPlaying: true }));
 
@@ -353,28 +498,18 @@ export const CampusProvider = ({ children }) => {
       setFloodLevel(0);
     }
 
-    setCameraTarget({
-      position: [35, 25, 35],
-      lookAt: [0, 10, 0],
-      fov: 35
-    });
-
     addNotification({
       id: Date.now(),
       title: `🚨 EMERGENCY TRIGGERED: ${type.toUpperCase()}`,
-      message: `Incident active at ${location}. Rerouting egress traffic.`,
+      message: `Incident active at ${locationName}. Rerouting egress traffic.`,
       type: "emergency",
-      targetPos: [0, 10, 0]
+      targetPos: worldPosition
     });
   };
 
-  // Block Plan A Route (Simulate Stairwell B / Gate 1 Failure)
+  // Block Plan A Route (Simulate Stairwell B / Gate 1 Failure) — applies to all active incidents
   const blockPlanARoute = () => {
-    setIncident(prev => ({
-      ...prev,
-      planABlocked: true,
-      currentPlan: 'planB'
-    }));
+    setIncidents(prev => prev.map(i => i.active ? { ...i, planABlocked: true, currentPlan: 'planB' } : i));
 
     addNotification({
       id: Date.now(),
@@ -387,11 +522,7 @@ export const CampusProvider = ({ children }) => {
 
   // Block Plan B Route (Simulate Emergency Gate 3 Blockade -> Switch to Plan C)
   const blockPlanBRoute = () => {
-    setIncident(prev => ({
-      ...prev,
-      planBBlocked: true,
-      currentPlan: 'planC'
-    }));
+    setIncidents(prev => prev.map(i => i.active ? { ...i, planBBlocked: true, currentPlan: 'planC' } : i));
 
     addNotification({
       id: Date.now(),
@@ -403,7 +534,7 @@ export const CampusProvider = ({ children }) => {
   };
 
   const stopEmergency = () => {
-    setIncident(prev => ({ ...prev, active: false }));
+    setIncidents(prev => prev.map(i => ({ ...i, active: false })));
     setTimeline(prev => ({ ...prev, isPlaying: false, currentTime: 0 }));
     setFloodLevel(0);
   };
@@ -437,8 +568,11 @@ export const CampusProvider = ({ children }) => {
     actions.forEach(action => {
       switch (action.type) {
         case 'highlight_route':
+          // Reject if the referenced plan/route is no longer valid (e.g. its gate is closed)
+          if (action.routeId === 'planB' && !routeValidity.routeB) break;
+          if (action.routeId === 'planA' && !routeValidity.routeA) break;
           if (action.routeId === 'gate_2' || action.routeId === 'planB') {
-            setIncident(prev => ({ ...prev, currentPlan: 'planB' }));
+            setIncidents(prev => prev.map(i => i.active ? { ...i, currentPlan: 'planB' } : i));
           }
           break;
         case 'redirect_crowd':
@@ -474,7 +608,11 @@ export const CampusProvider = ({ children }) => {
       const response = await fetch('http://localhost:5000/api/ai/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: userPrompt, incidentActive: incident.active })
+        body: JSON.stringify({
+          prompt: userPrompt,
+          incidentActive: incident.active,
+          worldState: getWorldState()
+        })
       });
 
       setAiPipeline(prev => ({ ...prev, currentStage: 3 }));
@@ -486,6 +624,9 @@ export const CampusProvider = ({ children }) => {
       } else {
         throw new Error('Backend offline');
       }
+
+      // Deterministic validation: reject AI recommendations/actions that use CLOSED infrastructure.
+      data = validateAiDecisionAgainstWorldState(data, gatesState, routeValidity, routesState);
 
       setAiPipeline(prev => ({ 
         ...prev, 
@@ -503,6 +644,7 @@ export const CampusProvider = ({ children }) => {
         status: 'complete',
         currentStage: 6,
         finalDecision: data.finalDecision,
+        validation: data.validation,
         history: [{ prompt: userPrompt, decision: data.finalDecision, timestamp: new Date().toLocaleTimeString() }, ...prev.history]
       }));
 
@@ -511,10 +653,7 @@ export const CampusProvider = ({ children }) => {
       }
     } catch (err) {
       console.warn('Backend connection fallback:', err.message);
-      setAiPipeline(prev => ({
-        ...prev,
-        status: 'complete',
-        currentStage: 6,
+      const fallbackData = {
         geminiProposal: { model: 'Gemini 1.5 Flash (Live API)', strategy: 'Primary Mass Evacuation via Main Gate 1', confidence: 95, details: 'Evaluated against campus building parameters.' },
         grokProposal: { model: 'Grok 2.5 Spatial (Live API)', strategy: 'Contingency Egress via Emergency Gate 3', confidence: 93, details: 'Direct API response evaluated against NSUT 145-acre spatial model.' },
         finalDecision: {
@@ -523,10 +662,23 @@ export const CampusProvider = ({ children }) => {
           rationale: 'Combined Gemini & Grok spatial proposals to ensure safety margin.',
           actions: ['Open Emergency Gate 3', 'Update 3D Spatial HUD Evacuation Route', 'Redirect crowd from Stairwell B']
         }
+      };
+      const validated = validateAiDecisionAgainstWorldState(fallbackData, gatesState, routeValidity, routesState);
+      setAiPipeline(prev => ({
+        ...prev,
+        status: 'complete',
+        currentStage: 6,
+        geminiProposal: validated.geminiProposal,
+        grokProposal: validated.grokProposal,
+        finalDecision: validated.finalDecision,
+        validation: validated.validation,
+        history: [{ prompt: userPrompt, decision: validated.finalDecision, timestamp: new Date().toLocaleTimeString() }, ...prev.history]
       }));
     }
   };
 
+  // ====== CONTEXT PROVIDER VALUE ======
+  
   return (
     <CampusContext.Provider value={{
       appPhase, setAppPhase,
@@ -550,6 +702,7 @@ export const CampusProvider = ({ children }) => {
       parkingConfig, setParkingConfig,
       routesState, setRoutesState,
       activeSelectedRoute, setActiveSelectedRoute,
+      routeValidity, getWorldState,
       corridorBState, setCorridorBState,
       staircaseCState, setStaircaseCState,
       layersState, setLayersState, toggleLayer,
@@ -558,7 +711,8 @@ export const CampusProvider = ({ children }) => {
       clockString,
       incidentTarget, setIncidentTarget,
       miniMapOpen, setMiniMapOpen,
-      incident, setIncident, triggerEmergency, blockPlanARoute, blockPlanBRoute, stopEmergency,
+      incident, incidents, setIncidents, triggerEmergency, blockPlanARoute, blockPlanBRoute, stopEmergency,
+      selectedTarget, setSelectedTarget,
       floodLevel, setFloodLevel,
       parkingState, setParkingState, triggerTechFestEvent,
       roadState, setRoadState,
@@ -578,4 +732,3 @@ export const CampusProvider = ({ children }) => {
 };
 
 export const useCampus = () => useContext(CampusContext);
-

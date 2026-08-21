@@ -1,23 +1,52 @@
-import React, { useRef } from 'react';
+import React, { useRef, useEffect } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, Grid } from '@react-three/drei';
 import * as THREE from 'three';
 import { useCampus } from '../../context/CampusContext';
 import { NSUTBuildings } from './NSUTBuildings';
-import { FireParticles, FloodWaterOverlay, CrowdAgentsMesh, VehicleTrafficMesh, EvacuationRouteLine, MeasurementLaserLine } from './SpatialEffects';
+import { FireParticles, FloodWaterOverlay, CrowdAgentsMesh, VehicleTrafficMesh, EvacuationRouteLine, MeasurementLaserLine, TargetMarker } from './SpatialEffects';
 import { SpatialIncidentCallout } from './SpatialIncidentCallout';
 
+// Camera rig: OrbitControls has full control at all times.
+// An explicit camera-target change (Focus / View / Navigate / Reset / Map fly-to / preset)
+// triggers a ONE-SHOT transition; once it finishes, control is handed back to OrbitControls.
+// There is NO continuous per-frame lerp toward cameraTarget.
 const CameraRig = ({ target }) => {
   const { camera } = useThree();
   const controlsRef = useRef();
 
+  const animatingRef = useRef(false);
+  const destRef = useRef(null);
+  const prevTargetRef = useRef(target); // initial target: do NOT animate on mount
+
+  useEffect(() => {
+    if (target === prevTargetRef.current) return; // no change → no automatic move
+    prevTargetRef.current = target;
+    if (!target || !target.position) return;
+    destRef.current = {
+      position: new THREE.Vector3(...target.position),
+      lookAt: new THREE.Vector3(...(target.lookAt || [0, 0, 0]))
+    };
+    animatingRef.current = true;
+    if (controlsRef.current) controlsRef.current.enabled = false;
+  }, [target]);
+
   useFrame(() => {
-    if (target && target.position) {
-      camera.position.lerp(new THREE.Vector3(...target.position), 0.05);
-      if (controlsRef.current) {
-        controlsRef.current.target.lerp(new THREE.Vector3(...(target.lookAt || [0, 0, 0])), 0.05);
-        controlsRef.current.update();
-      }
+    if (!animatingRef.current || !destRef.current) return;
+    const controls = controlsRef.current;
+    if (!controls) return;
+
+    camera.position.lerp(destRef.current.position, 0.1);
+    controls.target.lerp(destRef.current.lookAt, 0.1);
+    controls.update();
+
+    if (camera.position.distanceTo(destRef.current.position) < 0.5) {
+      camera.position.copy(destRef.current.position);
+      controls.target.copy(destRef.current.lookAt);
+      controls.update();
+      animatingRef.current = false;
+      destRef.current = null;
+      controls.enabled = true; // hand full control back to the user
     }
   });
 
@@ -41,7 +70,7 @@ export const Campus3DCanvas = () => {
     selectedRoom, selectRoom,
     hoveredRoom, setHoveredRoom,
     xrayMode, wireframeOnly, activeFloorLevel, 
-    incident, floodLevel, gatesState, 
+    incident, incidents, floodLevel, gatesState, routeValidity, 
     parkingState, roadState,
     fireConfig, floodConfig,
     routesState, activeSelectedRoute,
@@ -50,7 +79,8 @@ export const Campus3DCanvas = () => {
     timeOfDay,
     measureActive, measurePoints, setMeasurePoints, setMeasuredDistance,
     theme,
-    setContextMenu
+    setContextMenu,
+    selectedTarget, setSelectedTarget
   } = useCampus();
 
   const handleCanvasClick = (e) => {
@@ -135,33 +165,42 @@ export const Campus3DCanvas = () => {
           gatesState={gatesState}
           parkingState={parkingState}
           roadState={roadState}
+          setSelectedTarget={setSelectedTarget}
           maintenanceItems={maintenanceItems}
         />
+
+        {/* EXACT SELECTED TARGET MARKER (moves to the precise clicked world position) */}
+        {selectedTarget && selectedTarget.worldPosition && (
+          <TargetMarker position={selectedTarget.worldPosition} label={selectedTarget.semanticName} />
+        )}
 
         {/* 3D Human Character Crowd Simulation */}
         <CrowdAgentsMesh 
           activePlan={incident.currentPlan} 
           incidentActive={incident.active} 
+          routePoints={routeValidity[activeSelectedRoute] ? (routesState[activeSelectedRoute]?.points || incident.pathPointsPlanA) : null}
         />
 
         {/* 3D Moving Vehicle Traffic Simulation */}
         <VehicleTrafficMesh />
 
-        {/* Fire Incident Simulation AT CONFIRMED TARGET LOCATION */}
-        {incident.active && incident.type === 'fire' && (
-          <>
-            <FireParticles position={incident.position || [0, 14, 0]} />
-            <SpatialIncidentCallout />
-          </>
-        )}
-
-        {/* Flood Ingress Simulation (Rising Water Level) */}
-        {(incident.type === 'flood' || floodLevel > 0) && (
-          <FloodWaterOverlay floodLevel={floodLevel > 0 ? floodLevel : 40} bounds={[250, 250]} />
-        )}
+        {/* Incident Simulations AT EXACT SELECTED WORLD POSITIONS (independent per incident) */}
+        {incidents.filter(i => i.active).map((inc) => (
+          <group key={inc.incidentId}>
+            {inc.type === 'fire' && (
+              <>
+                <FireParticles position={inc.worldPosition || [0, 14, 0]} />
+                <SpatialIncidentCallout incident={inc} />
+              </>
+            )}
+            {inc.type === 'flood' && (
+              <FloodWaterOverlay floodLevel={floodLevel > 0 ? floodLevel : 40} bounds={[250, 250]} />
+            )}
+          </group>
+        ))}
 
         {/* Dynamic Evacuation Route Lines (Requirements 15 & 16!) */}
-        {incident.active && (
+        {incident.active && routeValidity[activeSelectedRoute] && (
           <EvacuationRouteLine 
             points={routesState[activeSelectedRoute]?.points || incident.pathPointsPlanA} 
             color={

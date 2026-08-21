@@ -16,12 +16,28 @@ export const NSUTBuildings = ({
   gatesState,
   parkingState,
   roadState,
+  setSelectedTarget,
   onContextMenu
 }) => {
   return (
     <group onContextMenu={onContextMenu}>
       {/* GROUND PLANE & NSUT RADIAL ROAD NETWORK */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]} receiveShadow>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]} receiveShadow
+        onClick={(e) => {
+          e.stopPropagation();
+          if (setSelectedTarget) {
+            setSelectedTarget({
+              entityId: 'campus_ground',
+              buildingId: null,
+              floorId: null,
+              roomId: null,
+              semanticName: 'Campus Ground',
+              worldPosition: [e.point.x, e.point.y, e.point.z],
+              source: '3d_click'
+            });
+          }
+        }}
+      >
         <planeGeometry args={[450, 450]} />
         <meshStandardMaterial color="#0f172a" roughness={0.9} />
       </mesh>
@@ -126,7 +142,7 @@ export const NSUTBuildings = ({
       {/* 1. MAIN ACADEMIC BLOCK (G+4, Multi-wing structure) */}
       <group 
         position={[0, 0, 0]} 
-        onClick={(e) => { e.stopPropagation(); selectBuilding(BUILDINGS_DATA[0]); }}
+        onClick={(e) => { e.stopPropagation(); selectBuilding(BUILDINGS_DATA[0], [e.point.x, e.point.y, e.point.z]); }}
       >
         <mesh position={[0, 12, 0]} castShadow receiveShadow>
           <boxGeometry args={[60, 24, 40]} />
@@ -185,7 +201,7 @@ export const NSUTBuildings = ({
             <mesh 
               key={room.id}
               position={room.pos}
-              onClick={(e) => { e.stopPropagation(); selectRoom(room, BUILDINGS_DATA[0]); }}
+              onClick={(e) => { e.stopPropagation(); selectRoom(room, BUILDINGS_DATA[0], [e.point.x, e.point.y, e.point.z]); }}
               onPointerOver={(e) => { e.stopPropagation(); setHoveredRoom(room); }}
               onPointerOut={() => setHoveredRoom(null)}
             >
@@ -215,7 +231,7 @@ export const NSUTBuildings = ({
       {/* 2. ADMINISTRATIVE BLOCK & CLOCK TOWER */}
       <group 
         position={[-70, 0, 10]} 
-        onClick={(e) => { e.stopPropagation(); selectBuilding(BUILDINGS_DATA[1]); }}
+        onClick={(e) => { e.stopPropagation(); selectBuilding(BUILDINGS_DATA[1], [e.point.x, e.point.y, e.point.z]); }}
       >
         <mesh position={[0, 9, 0]} castShadow receiveShadow>
           <boxGeometry args={[35, 18, 25]} />
@@ -238,7 +254,7 @@ export const NSUTBuildings = ({
       {/* 3. CENTRAL LIBRARY & LEARNING RESOURCE CENTER (BOOKSHELF INTERIOR PROPS) */}
       <group 
         position={[50, 0, -35]} 
-        onClick={(e) => { e.stopPropagation(); selectBuilding(BUILDINGS_DATA[2]); }}
+        onClick={(e) => { e.stopPropagation(); selectBuilding(BUILDINGS_DATA[2], [e.point.x, e.point.y, e.point.z]); }}
       >
         <mesh position={[0, 10, 0]} castShadow receiveShadow>
           <cylinderGeometry args={[20, 22, 20, 32, 1, false, 0, Math.PI * 1.5]} />
@@ -271,7 +287,7 @@ export const NSUTBuildings = ({
       {/* 4. STUDENT ACTIVITY CENTER (SAC) */}
       <group 
         position={[70, 0, 30]} 
-        onClick={(e) => { e.stopPropagation(); selectBuilding(BUILDINGS_DATA[3]); }}
+        onClick={(e) => { e.stopPropagation(); selectBuilding(BUILDINGS_DATA[3], [e.point.x, e.point.y, e.point.z]); }}
       >
         <mesh position={[0, 8, 0]} castShadow receiveShadow>
           <boxGeometry args={[50, 16, 45]} />
@@ -294,7 +310,7 @@ export const NSUTBuildings = ({
       {/* 5. BOYS HOSTEL QUAD */}
       <group 
         position={[-80, 0, -60]} 
-        onClick={(e) => { e.stopPropagation(); selectBuilding(BUILDINGS_DATA[4]); }}
+        onClick={(e) => { e.stopPropagation(); selectBuilding(BUILDINGS_DATA[4], [e.point.x, e.point.y, e.point.z]); }}
       >
         <mesh position={[0, 11, 0]} castShadow receiveShadow>
           <boxGeometry args={[55, 22, 50]} />
@@ -313,7 +329,7 @@ export const NSUTBuildings = ({
       {/* 6. GIRLS HOSTEL BLOCK */}
       <group 
         position={[-30, 0, -80]} 
-        onClick={(e) => { e.stopPropagation(); selectBuilding(BUILDINGS_DATA[5]); }}
+        onClick={(e) => { e.stopPropagation(); selectBuilding(BUILDINGS_DATA[5], [e.point.x, e.point.y, e.point.z]); }}
       >
         <mesh position={[0, 11, 0]} castShadow receiveShadow>
           <boxGeometry args={[45, 22, 35]} />

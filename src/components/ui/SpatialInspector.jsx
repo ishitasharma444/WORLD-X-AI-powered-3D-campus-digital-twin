@@ -11,6 +11,7 @@ export const SpatialInspector = () => {
     activeFloorLevel, setActiveFloorLevel,
     setMeasureActive, 
     triggerEmergency, 
+    selectedTarget,
     setActiveMode 
   } = useCampus();
 
@@ -153,7 +154,7 @@ export const SpatialInspector = () => {
           </button>
 
           <button
-            onClick={() => triggerEmergency('fire', 'Room 304 (Main Academic Block, Floor 3)')}
+            onClick={() => triggerEmergency('fire', selectedTarget?.semanticName || 'Selected Campus Location')}
             className="p-2 rounded-lg bg-red-950/80 hover:bg-red-900 border border-red-500/40 text-red-300 flex items-center justify-center space-x-1.5 font-bold"
           >
             <Flame className="w-3.5 h-3.5 text-red-400" />

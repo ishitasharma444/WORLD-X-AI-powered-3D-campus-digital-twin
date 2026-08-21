@@ -4,6 +4,49 @@ import * as THREE from 'three';
 import { Html } from '@react-three/drei';
 import { useCampus } from '../../context/CampusContext';
 
+// Exact Selected Target Marker — pinned to the precise clicked world position (no hardcoded coordinates)
+export const TargetMarker = ({ position = [0, 0, 0], label = '' }) => {
+  const ref = useRef();
+
+  useFrame(({ clock }) => {
+    if (ref.current) {
+      ref.current.rotation.y = clock.getElapsedTime() * 1.2;
+    }
+  });
+
+  return (
+    <group position={position}>
+      {/* Pulsing ground ring at exact position */}
+      <mesh position={[0, 0.15, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[3, 4, 32]} />
+        <meshBasicMaterial color="#00f0ff" transparent opacity={0.85} side={THREE.DoubleSide} />
+      </mesh>
+      <mesh position={[0, 0.15, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[3, 32]} />
+        <meshBasicMaterial color="#00f0ff" transparent opacity={0.15} side={THREE.DoubleSide} />
+      </mesh>
+
+      {/* Vertical pin marker */}
+      <mesh ref={ref} position={[0, 3, 0]}>
+        <coneGeometry args={[1.4, 3, 4]} />
+        <meshBasicMaterial color="#00f0ff" />
+      </mesh>
+      <mesh position={[0, 1.2, 0]}>
+        <cylinderGeometry args={[0.12, 0.12, 2.4, 8]} />
+        <meshBasicMaterial color="#00f0ff" />
+      </mesh>
+
+      {label && (
+        <Html position={[0, 7, 0]} center distanceFactor={90}>
+          <div className="px-2 py-1 rounded bg-cyan-950/90 text-cyan-300 border border-cyan-500/70 text-[10px] font-mono font-bold whitespace-nowrap shadow-lg">
+            ◎ {label}
+          </div>
+        </Html>
+      )}
+    </group>
+  );
+};
+
 // Animated Fire & Smoke Simulation with Hazard Risk Zone Rings (User-Controlled Position & Parameters!)
 export const FireParticles = ({ position = [0, 14, 0] }) => {
   const { fireConfig, timeline } = useCampus();
@@ -113,8 +156,8 @@ export const FloodWaterOverlay = ({ floodLevel = 40, bounds = [250, 250] }) => {
 };
 
 // Instanced Low-Poly Human Character Mesh (Head, Torso, Limbs with Dynamic Evacuation Behavior!)
-export const CrowdAgentsMesh = ({ activePlan = 'planA', incidentActive = false }) => {
-  const { timeline, routesState, activeSelectedRoute } = useCampus();
+export const CrowdAgentsMesh = ({ activePlan = 'planA', incidentActive = false, routePoints = null }) => {
+  const { timeline, activeSelectedRoute } = useCampus();
   const headRef = useRef();
   const bodyRef = useRef();
   const agentCount = 120;
@@ -141,10 +184,8 @@ export const CrowdAgentsMesh = ({ activePlan = 'planA', incidentActive = false }
     const time = clock.getElapsedTime();
 
     agents.forEach((agent, i) => {
-      if (incidentActive) {
-        const activeRoute = routesState[activeSelectedRoute] || routesState.routeA;
-        const targetPoint = activeRoute.points[activeRoute.points.length - 1];
-        const targetGate = new THREE.Vector3(...targetPoint);
+      if (incidentActive && routePoints && routePoints.length) {
+        const targetGate = new THREE.Vector3(...routePoints[routePoints.length - 1]);
         const dir = new THREE.Vector3().subVectors(targetGate, agent.pos).normalize();
         agent.pos.addScaledVector(dir, agent.speed * 1.8);
 

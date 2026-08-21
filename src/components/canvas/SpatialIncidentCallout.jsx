@@ -3,12 +3,12 @@ import { Html } from '@react-three/drei';
 import { useCampus } from '../../context/CampusContext';
 import { Flame, ChevronRight } from 'lucide-react';
 
-export const SpatialIncidentCallout = () => {
-  const { incident, setActiveMode } = useCampus();
+export const SpatialIncidentCallout = ({ incident }) => {
+  const { setActiveMode } = useCampus();
 
-  if (!incident.active) return null;
+  if (!incident || !incident.active) return null;
 
-  const targetPos = incident.position || [0, 14, 0];
+  const targetPos = incident.worldPosition || incident.position || [0, 14, 0];
 
   return (
     <Html position={[targetPos[0] + 16, targetPos[1] + 4, targetPos[2]]} center distanceFactor={85}>
@@ -28,21 +28,23 @@ export const SpatialIncidentCallout = () => {
         <div className="space-y-1 text-[10px] text-slate-300">
           <div className="flex justify-between">
             <span className="text-slate-400">Location</span>
-            <span className="font-bold text-white">Room 304</span>
+            <span className="font-bold text-white text-right max-w-[120px] truncate">{incident.locationName || 'Selected Location'}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-slate-400">Floor</span>
-            <span className="font-bold text-cyan-400">3rd Floor</span>
+            <span className="font-bold text-cyan-400">{incident.floorId ? `${incident.floorId}${incident.floorId === 1 ? 'st' : incident.floorId === 2 ? 'nd' : incident.floorId === 3 ? 'rd' : 'th'} Floor` : 'Ground'}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-slate-400">Intensity</span>
-            <span className="font-bold text-amber-400 flex items-center space-x-1">
-              <span>🔥 High</span>
-            </span>
+            <span className="font-bold text-amber-400">🔥 {incident.severity || 'High'}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-slate-400">Status</span>
             <span className="font-bold text-red-400">Active</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-400">Coords</span>
+            <span className="font-bold text-cyan-300">x{targetPos[0].toFixed(1)} z{targetPos[2].toFixed(1)}</span>
           </div>
         </div>
 

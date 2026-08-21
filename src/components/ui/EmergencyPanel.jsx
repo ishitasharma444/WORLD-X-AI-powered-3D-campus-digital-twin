@@ -9,14 +9,16 @@ export const EmergencyPanel = () => {
     blockPlanARoute, blockPlanBRoute, 
     floodLevel, setFloodLevel,
     fireConfig, setFireConfig,
+    selectedTarget, setSelectedTarget,
     floodConfig, setFloodConfig,
-    routesState, activeSelectedRoute, setActiveSelectedRoute,
+    routesState, activeSelectedRoute, setActiveSelectedRoute, routeValidity,
     corridorBState, staircaseCState,
     setSelectedBuilding, selectRoom, setCameraTarget
   } = useCampus();
 
   const [selectedType, setSelectedType] = useState('fire');
   const [locationMode, setLocationMode] = useState('dropdown'); // 'dropdown' | '3d_click'
+  const [locationError, setLocationError] = useState('');
 
   const emergencyTypes = [
     { id: 'fire', label: 'FIRE', icon: Flame, color: 'text-red-400 border-red-500 bg-red-950/80' },
@@ -29,22 +31,54 @@ export const EmergencyPanel = () => {
   const selectedBuildingData = BUILDINGS_DATA.find(b => b.id === fireConfig.buildingId) || BUILDINGS_DATA[0];
   const selectedRoomData = selectedBuildingData.rooms.find(r => r.id === fireConfig.roomId) || selectedBuildingData.rooms[0];
 
+  // Build a canonical selectedTarget from the dropdown configuration.
+  // This keeps the dropdown a valid selection source while NEVER overriding a 3D selection.
+  const syncTargetFromConfig = () => {
+    const b = BUILDINGS_DATA.find(x => x.id === fireConfig.buildingId) || BUILDINGS_DATA[0];
+    const r = b.rooms.find(x => x.id === fireConfig.roomId) || b.rooms[0];
+    const pos = r?.pos || b.position;
+    setSelectedTarget({
+      entityId: r?.id || b.id,
+      entityType: r ? 'room' : 'building',
+      buildingId: b.id,
+      buildingName: b.name,
+      floorId: fireConfig.floor,
+      roomId: r?.id || null,
+      semanticName: `${r?.name || b.name}${r ? ` (${b.name}, Floor ${fireConfig.floor})` : ` (${b.name})`}`,
+      worldPosition: pos,
+      source: 'dropdown'
+    });
+  };
+
   const handleStartSimulation = () => {
-    setSelectedBuilding(selectedBuildingData);
-    if (selectedRoomData) {
-      selectRoom(selectedRoomData, selectedBuildingData);
+    setLocationError('');
+
+    // Canonical source of truth = the actual user selection (3D click or synced dropdown).
+    if (!selectedTarget || !selectedTarget.buildingId || !selectedTarget.worldPosition) {
+      setLocationError('Select a valid campus location before starting the incident.');
+      return;
     }
 
-    const locName = `${selectedRoomData?.name || 'Selected Room'} (${selectedBuildingData.name}, Floor ${fireConfig.floor})`;
-    
-    if (selectedType === 'fire') {
-      triggerEmergency('fire', locName);
-    } else if (selectedType === 'flood') {
-      setFloodLevel(floodConfig.riseRate * 100);
-      triggerEmergency('flood', floodConfig.locationName);
-    } else {
-      triggerEmergency(selectedType, locName);
+    // fireConfig provides only simulation parameters (severity / spread / people).
+    // It MUST NOT override the selected building, floor, room, or world position.
+    const targetBuilding = BUILDINGS_DATA.find(b => b.id === selectedTarget.buildingId) || null;
+    setSelectedBuilding(targetBuilding);
+    if (selectedTarget.roomId) {
+      const r = targetBuilding?.rooms.find(x => x.id === selectedTarget.roomId);
+      if (targetBuilding && r) selectRoom(r, targetBuilding);
     }
+
+    const locName = selectedTarget.semanticName;
+    const worldPosition = selectedTarget.worldPosition;
+
+if (selectedType === 'fire') {
+        triggerEmergency('fire', locName, { worldPosition: selectedTarget.worldPosition });
+      } else if (selectedType === 'flood') {
+        setFloodLevel(floodConfig.riseRate * 100);
+        triggerEmergency('flood', floodConfig.locationName, { worldPosition: selectedTarget.worldPosition });
+      } else {
+        triggerEmergency(selectedType, locName, { worldPosition: selectedTarget.worldPosition });
+      }
   };
 
   const handleSelect3DDirect = () => {
@@ -126,6 +160,7 @@ export const EmergencyPanel = () => {
                       buildingId: bId,
                       locationName: `${bData?.name || 'Building'}, Floor ${prev.floor}`
                     }));
+                    syncTargetFromConfig();
                   }}
                   className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white focus:border-red-500 outline-none"
                 >
@@ -141,7 +176,7 @@ export const EmergencyPanel = () => {
                   <label className="text-[9px] text-slate-400">Floor Level:</label>
                   <select
                     value={fireConfig.floor}
-                    onChange={(e) => setFireConfig(prev => ({ ...prev, floor: Number(e.target.value) }))}
+                    onChange={(e) => { setFireConfig(prev => ({ ...prev, floor: Number(e.target.value) })); syncTargetFromConfig(); }}
                     className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white focus:border-red-500 outline-none"
                   >
                     {[1, 2, 3, 4, 5].map(f => (
@@ -162,6 +197,7 @@ export const EmergencyPanel = () => {
                         roomId: rId,
                         locationName: `${rData?.name || 'Room'} (${selectedBuildingData.name})`
                       }));
+                      syncTargetFromConfig();
                     }}
                     className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white focus:border-red-500 outline-none"
                   >
@@ -268,6 +304,12 @@ export const EmergencyPanel = () => {
               <Play className="w-4 h-4 fill-white" />
               <span>START {selectedType.toUpperCase()} SIMULATION</span>
             </button>
+
+            {locationError && (
+              <div className="p-2.5 rounded-lg bg-amber-950/60 border border-amber-500/60 text-[10px] text-amber-200 font-bold text-center">
+                ⚠ {locationError}
+              </div>
+            )}
           </div>
         ) : (
           /* ACTIVE INCIDENT HUD, ANALYTICS & SAFEST ROUTES (Requirements 15, 16, 17, 18, 23!) */
@@ -292,16 +334,24 @@ export const EmergencyPanel = () => {
               <div className="space-y-1.5">
                 {Object.values(routesState).map((route) => {
                   const isSel = activeSelectedRoute === route.id;
+                  const valid = routeValidity[route.id];
                   return (
                     <div
                       key={route.id}
-                      onClick={() => setActiveSelectedRoute(route.id)}
-                      className={`p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
-                        isSel
-                          ? 'bg-cyan-950/90 text-cyan-200 border-cyan-500 shadow-hud-cyan'
-                          : 'bg-slate-950/80 text-slate-400 border-slate-800 hover:text-white'
+                      onClick={() => valid && setActiveSelectedRoute(route.id)}
+                      className={`p-2.5 rounded-xl border text-xs transition-all ${
+                        !valid
+                          ? 'bg-slate-900/60 text-slate-600 border-slate-800 cursor-not-allowed'
+                          : isSel
+                            ? 'bg-cyan-950/90 text-cyan-200 border-cyan-500 shadow-hud-cyan cursor-pointer'
+                            : 'bg-slate-950/80 text-slate-400 border-slate-800 hover:text-white cursor-pointer'
                       }`}
                     >
+                      {!valid && (
+                        <span className="float-right px-1.5 py-0.5 rounded text-[8px] font-bold bg-red-950 text-red-300 border border-red-500/50">
+                          CLOSED / UNAVAILABLE
+                        </span>
+                      )}
                       <div className="flex items-center justify-between font-bold">
                         <span>{route.name}</span>
                         <span className="text-white font-mono">{route.time}</span>
