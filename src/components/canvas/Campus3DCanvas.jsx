@@ -1,11 +1,14 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, Suspense } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, Grid } from '@react-three/drei';
 import * as THREE from 'three';
 import { useCampus } from '../../context/CampusContext';
 import { NSUTBuildings } from './NSUTBuildings';
-import { FireParticles, FloodWaterOverlay, CrowdAgentsMesh, VehicleTrafficMesh, EvacuationRouteLine, MeasurementLaserLine, TargetMarker } from './SpatialEffects';
+import { FireParticles, FloodWaterOverlay, CrowdAgentsMesh, 
+  VehicleTrafficMesh, EvacuationRouteLine, MeasurementLaserLine, TargetMarker, HazardRingVisual, EarthquakeShock, HeatmapLayer } from 
+  './SpatialEffects';
 import { SpatialIncidentCallout } from './SpatialIncidentCallout';
+import { EventMarker } from './EventMarker';
 
 // Camera rig: OrbitControls has full control at all times.
 // An explicit camera-target change (Focus / View / Navigate / Reset / Map fly-to / preset)
@@ -80,7 +83,10 @@ export const Campus3DCanvas = () => {
     measureActive, measurePoints, setMeasurePoints, setMeasuredDistance,
     theme,
     setContextMenu,
-    selectedTarget, setSelectedTarget
+    selectedTarget, setSelectedTarget,
+    selectedEvent,
+    layersState,
+    toggleGateStatus
   } = useCampus();
 
   const handleCanvasClick = (e) => {
@@ -152,37 +158,52 @@ export const Campus3DCanvas = () => {
           position={[0, 0.001, 0]} 
         />
 
-        <NSUTBuildings 
-          selectedBuilding={selectedBuilding}
-          selectBuilding={selectBuilding}
-          selectedRoom={selectedRoom}
-          selectRoom={selectRoom}
-          hoveredRoom={hoveredRoom}
-          setHoveredRoom={setHoveredRoom}
-          xrayMode={xrayMode}
-          wireframeOnly={wireframeOnly}
-          activeFloorLevel={activeFloorLevel}
-          gatesState={gatesState}
-          parkingState={parkingState}
-          roadState={roadState}
-          setSelectedTarget={setSelectedTarget}
-          maintenanceItems={maintenanceItems}
-        />
+        <Suspense fallback={null}>
+          <NSUTBuildings 
+            selectedBuilding={selectedBuilding}
+            selectBuilding={selectBuilding}
+            selectedRoom={selectedRoom}
+            selectRoom={selectRoom}
+            hoveredRoom={hoveredRoom}
+            setHoveredRoom={setHoveredRoom}
+            xrayMode={xrayMode}
+            wireframeOnly={wireframeOnly}
+            activeFloorLevel={activeFloorLevel}
+            gatesState={gatesState}
+            toggleGateStatus={toggleGateStatus}
+            parkingState={parkingState}
+            roadState={roadState}
+            setSelectedTarget={setSelectedTarget}
+            maintenanceItems={maintenanceItems}
+          />
+        </Suspense>
 
         {/* EXACT SELECTED TARGET MARKER (moves to the precise clicked world position) */}
         {selectedTarget && selectedTarget.worldPosition && (
           <TargetMarker position={selectedTarget.worldPosition} label={selectedTarget.semanticName} />
         )}
 
-        {/* 3D Human Character Crowd Simulation */}
-        <CrowdAgentsMesh 
-          activePlan={incident.currentPlan} 
-          incidentActive={incident.active} 
-          routePoints={routeValidity[activeSelectedRoute] ? (routesState[activeSelectedRoute]?.points || incident.pathPointsPlanA) : null}
-        />
+        {/* SELECTED CAMPUS EVENT MARKER ON 3D MAP */}
+        <EventMarker />
 
-        {/* 3D Moving Vehicle Traffic Simulation */}
-        <VehicleTrafficMesh />
+        {/* 3D Human Character Crowd Simulation (gated by Layers -> People) */}
+        {layersState.people && (
+          <CrowdAgentsMesh 
+            activePlan={incident.currentPlan} 
+            incidentActive={incident.active} 
+            routePoints={routeValidity[activeSelectedRoute] ? (routesState[activeSelectedRoute]?.points || incident.pathPointsPlanA) : null}
+          />
+        )}
+
+        {/* 3D Moving Vehicle Traffic Simulation (gated by Layers -> Vehicles) */}
+        {layersState.vehicles && (
+          <VehicleTrafficMesh />
+        )}
+
+        {/* Crowd-Density Heatmap Layer (gated by Layers -> Heatmap) */}
+        {layersState.heatmap && (
+          <HeatmapLayer />
+        )}
 
         {/* Incident Simulations AT EXACT SELECTED WORLD POSITIONS (independent per incident) */}
         {incidents.filter(i => i.active).map((inc) => (
@@ -194,7 +215,23 @@ export const Campus3DCanvas = () => {
               </>
             )}
             {inc.type === 'flood' && (
-              <FloodWaterOverlay floodLevel={floodLevel > 0 ? floodLevel : 40} bounds={[250, 250]} />
+              <FloodWaterOverlay
+                floodLevel={floodLevel > 0 ? floodLevel : 40}
+                bounds={[250, 250]}
+                position={inc.worldPosition}
+              />
+            )}
+            {inc.type === 'earthquake' && (
+              <EarthquakeShock active={inc.scope === 'all'} />
+            )}
+            {inc.type === 'power' && (
+              <HazardRingVisual position={inc.worldPosition || [0, 0, 0]} color="#eab308" label="POWER FAILURE" />
+            )}
+            {inc.type === 'crowd' && (
+              <HazardRingVisual position={inc.worldPosition || [0, 0, 0]} color="#a855f7" label="CROWD SURGE" />
+            )}
+            {inc.type === 'structural' && (
+              <HazardRingVisual position={inc.worldPosition || [0, 0, 0]} color="#ec4899" label="STRUCTURAL ANOMALY" />
             )}
           </group>
         ))}

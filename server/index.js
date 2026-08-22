@@ -87,6 +87,74 @@ app.post('/api/ai/command', async (req, res) => {
   let geminiProposal = null;
   let grokProposal = null;
 
+  // ----- BUILD LIVE WORLD-X CONTEXT FROM ACTUAL STATE -----
+  // (No invented values: everything comes from the client-sent worldState.)
+  const worldState = req.body.worldState || {};
+  const activeIncidents = (worldState.incidents || []).filter(i => i.active);
+  const validIds = (worldState.validRouteIds && worldState.validRouteIds.length)
+    ? worldState.validRouteIds
+    : ['routeA', 'routeB', 'routeC'];
+  const planToRoute = { planA: 'routeA', planB: 'routeB', planC: 'routeC' };
+  const pickRoute = (preferredPlan) =>
+    validIds.includes(planToRoute[preferredPlan]) ? preferredPlan : (validIds[0] ? validIds[0].replace('route', 'plan') : 'planA');
+
+  const dominantType = activeIncidents.length ? activeIncidents[0].type : null;
+  const affected = activeIncidents.length
+    ? activeIncidents.map(i => i.locationName || i.buildingId || i.type).filter(Boolean).join(', ')
+    : (worldState.selectedTarget ? (worldState.selectedTarget.semanticName || worldState.selectedTarget.buildingName || worldState.selectedTarget.buildingId) : '');
+
+  const gateSummary = (worldState.gates || []).map(g => `${g.id}=${g.status}`).join(', ');
+  const maintenanceItemsState = (worldState.maintenance || []).filter(m => m.status === 'MAINTENANCE' || m.status === 'BLOCKED' || m.status === 'CLOSED');
+  const maintenanceSummary = maintenanceItemsState.map(m => `${m.asset || m.id} (${m.status})`).join(', ') || 'No active maintenance restrictions';
+  const routeSummary = (worldState.routes || []).map(r => `${r.id}(valid:${validIds.includes(r.id)})`).join(', ');
+
+  // Building-aware route selection: among currently-valid routes, pick the one whose existing
+  // geometry stays FARTHEST from the affected location. Uses real route points (no new routes).
+  const routeGeo = worldState.routes || [];
+  const safeRouteForPos = (pos) => {
+    if (!pos || !validIds.length) return null;
+    let bestId = null, bestDist = -1;
+    validIds.forEach((rid) => {
+      const r = routeGeo.find(x => x.id === rid);
+      const pts = (r && Array.isArray(r.points)) ? r.points : [];
+      if (!pts.length) return;
+      const minD = Math.min(...pts.map(p => Math.hypot((p[0] || 0) - pos[0], (p[2] || 0) - pos[2])));
+      if (minD > bestDist) { bestDist = minD; bestId = rid; }
+    });
+    return bestId ? bestId.replace('route', 'plan') : null;
+  };
+
+  // Hazard-aware fallback text derived from ACTUAL incident/state (not prompt keywords)
+  const hazardFallback = (type, where) => {
+    switch (type) {
+      case 'fire': return `Isolate and avoid the affected building at ${where || 'the incident location'}; divert egress through the safest VALID route away from the fire and its nearby risk zone.`;
+      case 'flood': return `Avoid the flooded low-lying area at ${where || 'the affected location'}; route to high-ground assembly using a currently valid alternative.`;
+      case 'earthquake': return `Treat as campus-wide; prioritize open assembly areas, avoid dense building corridors, and use valid egress routes.`;
+      case 'crowd': return `Avoid the congested zone at ${where || 'the affected area'}; prefer the lower-density perimeter egress route.`;
+      case 'structural': return `Bypass the affected structure at ${where || 'the affected building'}; apply increased risk cost around it.`;
+      case 'power': return `Account for power-access restrictions at ${where || 'the affected zone'}; keep routing clear of restricted-access areas.`;
+      default: return `Optimize campus flow using the primary valid route and monitor gate availability.`;
+    }
+  };
+
+  const worldContext = [
+    'CURRENT WORLD-X CAMPUS STATE (live — do not invent values):',
+    `- Active Incidents: ${activeIncidents.length ? activeIncidents.map(i => `${i.type} @ ${i.locationName || i.buildingId} (scope=${i.scope || 'local'}, id=${i.incidentId}, worldPosition=${JSON.stringify(i.worldPosition)})`).join('; ') : 'NONE'}`,
+    `- Gates: ${gateSummary || 'NONE'}`,
+    `- Routes: ${routeSummary || 'NONE'}`,
+    `- Maintenance: ${maintenanceSummary}`,
+    `- Parking: ${(worldState.parking || []).map(p => `${p.id}=${p.status}@${p.occupied || 0}/${p.capacity || '?'}`).join(', ') || 'NONE'}`,
+    `- Event: ${worldState.selectedEvent ? worldState.selectedEvent.name + ' @ ' + JSON.stringify(worldState.selectedEvent.worldPosition) : 'NONE (no active event)'}`,
+    '',
+    'STRUCTURED INCIDENT / TARGET (reason from these exact fields):',
+    activeIncidents.length
+      ? `ACTIVE INCIDENT: type=${activeIncidents[0].type}; buildingId=${activeIncidents[0].buildingId}; locationName=${activeIncidents[0].locationName}; worldPosition=${JSON.stringify(activeIncidents[0].worldPosition)}; scope=${activeIncidents[0].scope || 'local'}`
+      : 'ACTIVE INCIDENT: NONE',
+    (worldState.selectedTarget)
+      ? `SELECTED TARGET: buildingId=${worldState.selectedTarget.buildingId}; locationName=${worldState.selectedTarget.semanticName || worldState.selectedTarget.buildingName}; worldPosition=${JSON.stringify(worldState.selectedTarget.worldPosition)}`
+      : 'SELECTED TARGET: NONE'
+  ].join('\n');
+
   // 1. CALL GROK API (Groq / xAI API)
   if (grokApiKey) {
     try {
@@ -101,9 +169,9 @@ app.post('/api/ai/command', async (req, res) => {
           messages: [
             {
               role: 'system',
-              content: 'You are Grok Spatial Operations AI for Netaji Subhas University of Technology (NSUT Dwarka). Provide a concise, 2-sentence spatial strategy for campus crowd, emergency, or asset management.'
+              content: `You are Grok Spatial Operations AI for Netaji Subhas University of Technology (NSUT Dwarka). Provide a concise, 2-sentence spatial strategy for campus crowd, emergency, or asset management, based ONLY on the provided live WORLD-X state. Do not invent locations, buildings, or routes.\n\n${worldContext}`
             },
-            { role: 'user', content: prompt }
+            { role: 'user', content: `User request: ${prompt}\n\nLive WORLD-X state:\n${worldContext}` }
           ],
           max_tokens: 150
         })
@@ -123,15 +191,13 @@ app.post('/api/ai/command', async (req, res) => {
     }
   }
 
-  // Fallback if Grok API call encountered network constraint
+  // Fallback if Grok API call encountered network constraint — reason from ACTUAL incident state
   if (!grokProposal) {
     grokProposal = {
-      model: 'Grok 2.5 Spatial',
-      strategy: prompt.includes('fire') 
-        ? 'Isolate Stairwell B immediately; divert egress traffic through West Wing corridor to Emergency Gate 3.'
-        : 'Optimize Gate 2 pedestrian flow; open auxiliary gate at 17:00 to reduce congestion.',
+      model: 'Grok 2.5 Spatial (Deterministic Fallback)',
+      strategy: hazardFallback(dominantType, affected),
       confidence: 92,
-      details: 'Grok spatial proposal generated via spatial graph optimization.'
+      details: `Grok deterministic spatial proposal derived from live state (dominant hazard: ${dominantType || 'none'}).`
     };
   }
 
@@ -142,7 +208,7 @@ app.post('/api/ai/command', async (req, res) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: `You are Gemini Spatial Intelligence AI for NSUT Dwarka. Provide a brief 2-sentence strategy for: ${prompt}` }] }]
+          contents: [{ parts: [{ text: `You are Gemini Spatial Intelligence AI for NSUT Dwarka. Provide a brief 2-sentence strategy based ONLY on the provided live WORLD-X state. Do not invent locations or routes.\n\nLive WORLD-X STATE:\n${worldContext}\n\nUser request: ${prompt}` }] }]
         })
       });
 
@@ -165,39 +231,71 @@ app.post('/api/ai/command', async (req, res) => {
 
   if (!geminiProposal) {
     geminiProposal = {
-      model: 'Gemini 1.5 Pro',
-      strategy: prompt.includes('fire')
-        ? 'Primary Mass Evacuation via Main Gate 1. Dispatch automated suppressors to Floor 2.'
-        : 'Redirect crowd surge through Academic Lawn perimeter; deploy temporary signage.',
+      model: 'Gemini 1.5 Pro (Deterministic Fallback)',
+      strategy: hazardFallback(dominantType, affected),
       confidence: 94,
-      details: 'Evaluated against NSUT building occupancy parameters.'
+      details: `Gemini deterministic spatial proposal derived from live state (dominant hazard: ${dominantType || 'none'}).`
     };
   }
 
-  // 3. RESPONSE JUDGE SYNTHESIS
-  const structuredActions = prompt.includes('fire') || prompt.includes('Room 304') ? [
-    { type: 'highlight_route', routeId: 'planB' },
-    { type: 'redirect_crowd', from: 'stair_b', to: 'stair_c' },
-    { type: 'close_route', routeId: 'stair_b' },
-    { type: 'highlight_risk_zone', buildingId: 'main_academic', floor: 3, roomId: 'room_304' }
-  ] : prompt.includes('parking') || prompt.includes('full') ? [
-    { type: 'set_parking_overflow', lotId: 'parking_a' },
-    { type: 'highlight_route', routeId: 'parking_b' }
-  ] : [
-    { type: 'highlight_route', routeId: 'gate_2' }
+  // 3. RESPONSE JUDGE SYNTHESIS — HAZARD-AWARE (reuses the live worldContext built above)
+
+  // Building-aware route selection: among valid routes, choose the one whose existing
+  // geometry stays farthest from the affected location. Falls back to hazard mapping
+  // (e.g. earthquake = campus-wide) when no precise position is available.
+  const incPos = (activeIncidents.find(i => Array.isArray(i.worldPosition) && i.worldPosition.length === 3)?.worldPosition)
+    || (Array.isArray(worldState.selectedTarget?.worldPosition) ? worldState.selectedTarget.worldPosition : null);
+  const isEarthquakeAll = dominantType === 'earthquake' && (activeIncidents[0]?.scope === 'all' || !incPos);
+  const safPlan = (!isEarthquakeAll && incPos) ? safeRouteForPos(incPos) : null;
+  const routeId = safPlan || pickRoute(dominantType || 'planA');
+
+  const chosenRoute = routeGeo.find(r => r.id === routeId.replace('plan', 'route'));
+  const chosenName = chosenRoute ? chosenRoute.name : routeId;
+  const hazardWord = dominantType ? dominantType.toUpperCase() : 'INCIDENT';
+  const whereWord = affected || 'the affected location';
+
+  let hazardNote = '';
+  if (dominantType === 'fire') hazardNote = 'Avoid the affected building and its nearby fire-risk zone. ';
+  else if (dominantType === 'flood') hazardNote = 'Avoid the flooded low-lying area. ';
+  else if (dominantType === 'earthquake') hazardNote = 'Campus-wide: prioritize open assembly areas, avoid dense building corridors. ';
+  else if (dominantType === 'crowd') hazardNote = 'Avoid the congested zone; prefer lower-density perimeter. ';
+  else if (dominantType === 'structural') hazardNote = 'Bypass the affected structure. ';
+  else if (dominantType === 'power') hazardNote = 'Account for power-access restrictions. ';
+
+  const routeText = `Plan ${routeId.toUpperCase()} — ${chosenName}`;
+  const rationale = `${hazardNote}${hazardWord} at ${whereWord}. Plan ${routeId.toUpperCase()} selected as the safest currently-valid egress${incPos ? ' (validated against the affected location using existing route geometry)' : ''}.`;
+
+  const structuredActions = [
+    { type: 'highlight_route', routeId },
+    ...(dominantType ? [{ type: 'highlight_risk_zone', hazard: dominantType }] : [])
   ];
 
+  const altRouteId = validIds.length > 1 ? validIds[1] : null;
   const finalDecision = {
-    selectedModel: 'Response Judge (Synthesized)',
-    primaryRoute: prompt.includes('fire') 
-      ? 'West Wing -> Emergency Gate 3 (Contingency Priority)'
-      : 'Main Academic Quad -> Gate 1 & Gate 2 Dual Flow',
-    rationale: `Response Judge combined Gemini strategy (${geminiProposal.confidence}% conf) and Grok proposal (${grokProposal.confidence}% conf) to ensure maximum safety margin.`,
+    selectedModel: 'Response Judge (Synthesized, Hazard-Aware)',
+    primaryRoute: routeText,
+    rationale,
     actions: [
-      'Open Emergency Gate 3',
+      `Open ${routeId.toUpperCase()} egress`,
       'Update 3D Spatial HUD Evacuation Route',
       'Notify Campus Security Operations'
-    ]
+    ],
+    // Extended structured fields (frontend-safe; ignored if unused)
+    summary: dominantType
+      ? `${dominantType.toUpperCase()} incident at ${affected || 'campus'}. ${routeText}`
+      : 'No active hazard detected; standard primary egress recommended.',
+    incidentAnalysis: dominantType
+      ? `Hazard: ${dominantType}. Location: ${affected || 'unknown'}. Scope: ${activeIncidents[0]?.scope || 'local'}.`
+      : 'No active incident in current world state.',
+    affectedLocations: affected ? [affected] : [],
+    affectedBuildings: activeIncidents.map(i => i.buildingId).filter(Boolean),
+    riskLevel: dominantType
+      ? (['fire', 'earthquake'].includes(dominantType) ? 'CRITICAL' : 'ELEVATED')
+      : 'LOW',
+    recommendedRoute: routeText,
+    alternativeRoute: altRouteId ? altRouteId.toUpperCase() : 'NONE AVAILABLE',
+    maintenanceImpact: maintenanceSummary,
+    routeActions: structuredActions
   };
 
   // Log conversation to DB

@@ -1,15 +1,27 @@
 import React from 'react';
 import { useCampus } from '../../context/CampusContext';
+import { EVENT_SCENARIOS } from '../../data/nsutCampusData';
 import { Calendar, Users, MapPin, AlertTriangle, ShieldCheck, Play, Car, ArrowRight } from 'lucide-react';
 
 export const EventsPanel = () => {
   const { 
     eventConfig, setEventConfig,
     parkingConfig, setParkingConfig,
-    triggerTechFestEvent, parkingState
+    triggerTechFestEvent, parkingState,
+    selectedEvent, setSelectedEvent,
+    EVENT_SCENARIOS
   } = useCampus();
 
   const parkingAOcc = parkingState?.[0]?.occupied || 72;
+
+  const handleSelectScenario = (scenario) => {
+    setSelectedEvent({ id: scenario.id, name: scenario.name, worldPosition: scenario.worldPosition, active: true });
+    setEventConfig(prev => ({
+      ...prev,
+      name: scenario.name,
+      totalAttendees: scenario.expectedAttendance
+    }));
+  };
 
   const handleStartEventSimulation = () => {
     triggerTechFestEvent();
@@ -28,6 +40,35 @@ export const EventsPanel = () => {
           <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-950 text-amber-300 border border-amber-500/40">
             CROWD ENGINE
           </span>
+        </div>
+
+        {/* 0. SELECT CAMPUS EVENT (selectable scenario -> drives 3D map marker) */}
+        <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
+          <div className="text-[10px] text-amber-400 uppercase font-bold tracking-wider">
+            00. SELECT EVENT
+          </div>
+          <div className="space-y-1.5">
+            {EVENT_SCENARIOS.map((scenario) => {
+              const isSelected = selectedEvent?.id === scenario.id;
+              return (
+                <button
+                  key={scenario.id}
+                  onClick={() => handleSelectScenario(scenario)}
+                  className={`w-full text-left px-2.5 py-2 rounded-lg border text-[10px] transition-all ${
+                    isSelected
+                      ? 'bg-amber-950 border-amber-500/70 text-amber-200 shadow-hud-amber'
+                      : 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <div className="font-bold text-white leading-tight">{scenario.name}</div>
+                  <div className="text-[9px] text-slate-400 mt-0.5 flex items-center justify-between">
+                    <span>{scenario.primaryVenue}</span>
+                    <span className="text-cyan-400 font-bold">{scenario.expectedAttendance.toLocaleString()} pax</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* 1. EVENT CONFIGURATION (Requirement 9 & 10!) */}
@@ -62,21 +103,25 @@ export const EventsPanel = () => {
             <div className="space-y-1.5 pt-1">
               <label className="text-[9px] text-slate-400">Category Distribution:</label>
               <div className="grid grid-cols-2 gap-2 text-[10px]">
-                <div className="p-1.5 rounded bg-slate-950 border border-slate-800 flex justify-between">
+                <div className="p-1.5 rounded bg-slate-950 border border-slate-800 flex justify-between items-center">
                   <span className="text-slate-400">Students:</span>
-                  <span className="font-bold text-white">{eventConfig.distribution.students}</span>
+                  <input type="number" min="0" value={eventConfig.distribution.students} onChange={(e) => setEventConfig(prev => ({ ...prev, distribution: { ...prev.distribution, students: Math.max(0, Number(e.target.value)) } }))} className="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-white text-[10px] text-right outline-none" />
                 </div>
-                <div className="p-1.5 rounded bg-slate-950 border border-slate-800 flex justify-between">
+                <div className="p-1.5 rounded bg-slate-950 border border-slate-800 flex justify-between items-center">
                   <span className="text-slate-400">Faculty:</span>
-                  <span className="font-bold text-white">{eventConfig.distribution.faculty}</span>
+                  <input type="number" min="0" value={eventConfig.distribution.faculty} onChange={(e) => setEventConfig(prev => ({ ...prev, distribution: { ...prev.distribution, faculty: Math.max(0, Number(e.target.value)) } }))} className="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-white text-[10px] text-right outline-none" />
                 </div>
-                <div className="p-1.5 rounded bg-slate-950 border border-slate-800 flex justify-between">
+                <div className="p-1.5 rounded bg-slate-950 border border-slate-800 flex justify-between items-center">
                   <span className="text-slate-400">Visitors:</span>
-                  <span className="font-bold text-white">{eventConfig.distribution.visitors}</span>
+                  <input type="number" min="0" value={eventConfig.distribution.visitors} onChange={(e) => setEventConfig(prev => ({ ...prev, distribution: { ...prev.distribution, visitors: Math.max(0, Number(e.target.value)) } }))} className="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-white text-[10px] text-right outline-none" />
                 </div>
-                <div className="p-1.5 rounded bg-slate-950 border border-slate-800 flex justify-between">
+                <div className="p-1.5 rounded bg-slate-950 border border-slate-800 flex justify-between items-center">
                   <span className="text-slate-400">VIP:</span>
-                  <span className="font-bold text-amber-300">{eventConfig.distribution.vip}</span>
+                  <input type="number" min="0" value={eventConfig.distribution.vip} onChange={(e) => setEventConfig(prev => ({ ...prev, distribution: { ...prev.distribution, vip: Math.max(0, Number(e.target.value)) } }))} className="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-amber-300 text-[10px] text-right outline-none" />
+                </div>
+                <div className="p-1.5 rounded bg-slate-950 border border-slate-800 flex justify-between items-center">
+                  <span className="text-slate-400">Staff:</span>
+                  <input type="number" min="0" value={eventConfig.distribution.staff} onChange={(e) => setEventConfig(prev => ({ ...prev, distribution: { ...prev.distribution, staff: Math.max(0, Number(e.target.value)) } }))} className="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-white text-[10px] text-right outline-none" />
                 </div>
               </div>
             </div>

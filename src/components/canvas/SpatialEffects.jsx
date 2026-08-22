@@ -118,9 +118,14 @@ export const FireParticles = ({ position = [0, 14, 0] }) => {
 };
 
 // Flood Water Surface Simulation (User-Configured Water Rise Physics!)
-export const FloodWaterOverlay = ({ floodLevel = 40, bounds = [250, 250] }) => {
+export const FloodWaterOverlay = ({ floodLevel = 40, bounds = [250, 250], position }) => {
   const { floodConfig, timeline } = useCampus();
   const meshRef = useRef();
+
+  // Use the active flood incident's selected location; fall back to global floodConfig.
+  const center = position
+    ? [position[0], 0.1, position[2]]
+    : (floodConfig.position || [35, 0.1, -20]);
 
   const targetY = 0.1 + (floodConfig.riseRate || 0.3) * (timeline.currentTime / 5);
 
@@ -135,7 +140,7 @@ export const FloodWaterOverlay = ({ floodLevel = 40, bounds = [250, 250] }) => {
   if (floodLevel <= 0 && timeline.currentTime <= 0) return null;
 
   return (
-    <group position={floodConfig.position || [35, 0.1, -20]}>
+    <group position={center}>
       <mesh ref={meshRef} position={[0, 0.1, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={bounds} />
         <meshStandardMaterial 
@@ -357,6 +362,89 @@ export const MeasurementLaserLine = ({ start, end, distance }) => {
           <span className="text-white text-sm">{distance} m</span>
         </div>
       </Html>
+    </group>
+  );
+};
+
+// Minimal per-location hazard ring marker (power / crowd / structural) at the incident world position.
+export const HazardRingVisual = ({ position = [0, 0, 0], color = '#a855f7', label = '' }) => {
+  const ref = useRef();
+  useFrame(({ clock }) => {
+    if (ref.current) {
+      const phase = (clock.getElapsedTime() % 2) / 2;
+      const s = 1 + phase * 0.6;
+      ref.current.scale.set(s, s, s);
+      ref.current.material.opacity = 0.7 - phase * 0.5;
+    }
+  });
+  return (
+    <group position={position}>
+      <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.2, 0]}>
+        <ringGeometry args={[9, 11, 32]} />
+        <meshBasicMaterial color={color} transparent opacity={0.7} side={THREE.DoubleSide} />
+      </mesh>
+      {label && (
+        <Html position={[0, 6, 0]} center distanceFactor={90}>
+          <div className="px-2 py-1 rounded bg-slate-950/90 border font-mono text-[10px] font-bold whitespace-nowrap" style={{ color, borderColor: color }}>
+            ⚠ {label}
+          </div>
+        </Html>
+      )}
+    </group>
+  );
+};
+
+// Global (campus-wide) earthquake seismic visualization — centered at campus origin, scale 1, scope=all.
+export const EarthquakeShock = ({ active = true }) => {
+  const ring1 = useRef();
+  const ring2 = useRef();
+  const ring3 = useRef();
+  useFrame(({ clock }) => {
+    if (!active) return;
+    const t = clock.getElapsedTime();
+    [ring1, ring2, ring3].forEach((r, idx) => {
+      if (!r.current) return;
+      const phase = (t * 0.6 + idx * 0.45) % 1;
+      const s = 1 + phase * 24;
+      r.current.scale.set(s, s, s);
+      r.current.material.opacity = Math.max(0, 0.55 - phase * 0.55);
+    });
+  });
+  if (!active) return null;
+  return (
+    <group position={[0, 1, 0]}>
+      <mesh ref={ring1} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[5, 6, 48]} /><meshBasicMaterial color="#f59e0b" transparent opacity={0.5} side={THREE.DoubleSide} /></mesh>
+      <mesh ref={ring2} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[5, 6, 48]} /><meshBasicMaterial color="#ef4444" transparent opacity={0.5} side={THREE.DoubleSide} /></mesh>
+      <mesh ref={ring3} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[5, 6, 48]} /><meshBasicMaterial color="#f59e0b" transparent opacity={0.5} side={THREE.DoubleSide} /></mesh>
+      <Html position={[0, 10, 0]} center distanceFactor={120}>
+        <div className="px-3 py-1 rounded bg-red-950/90 border border-red-500 text-red-300 font-mono text-xs font-bold whitespace-nowrap animate-pulse">
+          🌐 EARTHQUAKE — CAMPUS-WIDE SEISMIC ACTIVITY
+        </div>
+      </Html>
+    </group>
+  );
+};
+
+// Lightweight crowd-density heatmap layer (gated by layersState.heatmap in Campus3DCanvas)
+export const HeatmapLayer = () => {
+  return (
+    <group position={[0, 0.12, 0]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[130, 48]} />
+        <meshBasicMaterial color="#ff4500" transparent opacity={0.10} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
+        <circleGeometry args={[75, 48]} />
+        <meshBasicMaterial color="#ffb300" transparent opacity={0.12} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[70, 0.02, 30]}>
+        <circleGeometry args={[42, 32]} />
+        <meshBasicMaterial color="#ff0055" transparent opacity={0.16} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-20, 0.02, 45]}>
+        <circleGeometry args={[30, 32]} />
+        <meshBasicMaterial color="#ffb300" transparent opacity={0.14} />
+      </mesh>
     </group>
   );
 };

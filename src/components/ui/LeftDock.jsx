@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
 import { useCampus } from '../../context/CampusContext';
-import { Search, Eye, EyeOff, Building, MapPin, Layers, Users, Car, AlertTriangle, ShieldCheck, Activity } from 'lucide-react';
+import { Search, Building, MapPin, Layers, Users, Car, AlertTriangle, ShieldCheck, Activity } from 'lucide-react';
 
 export const LeftDock = () => {
-  const { layersState, toggleLayer, parkingState, gatesState } = useCampus();
+  const { parkingState, gatesState, ui, setUi } = useCampus();
   const [navSelected, setNavSelected] = useState('overview');
   const [searchQuery, setSearchQuery] = useState('');
+
+  const collapsed = ui.leftCollapsed;
+
+  const toggleCollapse = () => setUi(prev => ({ ...prev, leftCollapsed: !prev.leftCollapsed }));
 
   const navItems = [
     { id: 'overview', label: 'Overview', icon: Building },
@@ -17,23 +21,15 @@ export const LeftDock = () => {
     { id: 'spaces', label: 'Open Spaces', icon: MapPin },
   ];
 
-  const layersList = [
-    { id: 'buildings', label: 'Buildings' },
-    { id: 'floors', label: 'Floors' },
-    { id: 'rooms', label: 'Rooms' },
-    { id: 'people', label: 'People' },
-    { id: 'vehicles', label: 'Vehicles' },
-    { id: 'heatmap', label: 'Heatmap' },
-  ];
-
   const parkingAOcc = parkingState?.[0]?.occupied || 72;
 
   return (
-    <aside className="absolute top-20 left-4 bottom-4 z-20 w-72 font-mono select-none flex flex-col space-y-3 overflow-y-auto pr-1">
+    <aside className={`absolute top-20 left-4 bottom-4 z-20 font-mono select-none flex flex-col space-y-3 overflow-y-auto pr-1 transition-all duration-200 ${collapsed ? 'w-10' : 'w-72'}`}>
       <div className="p-3.5 rounded-2xl glass-panel border border-slate-800 shadow-2xl bg-[#0c0f17]/95 space-y-3.5 text-xs">
-        
-        {/* NSUT CAMPUS HEADER CARD (Exact Reference Image 1!) */}
-        <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5">
+        {!collapsed ? (
+          <React.Fragment>
+            {/* NSUT CAMPUS HEADER CARD (Exact Reference Image 1!) */}
+            <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5">
           <div className="flex items-center space-x-2.5">
             <div className="w-8 h-8 rounded-full bg-red-950 border border-red-500/60 flex items-center justify-center text-red-400 font-bold text-xs shrink-0 shadow-hud-red">
               🏛️
@@ -89,31 +85,6 @@ export const LeftDock = () => {
           </div>
         </div>
 
-        {/* LAYERS VISIBILITY TOGGLES (Eye Icons!) */}
-        <div className="space-y-1.5 pt-2 border-t border-slate-800">
-          <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">LAYERS</div>
-          <div className="space-y-1">
-            {layersList.map((lyr) => {
-              const isVisible = layersState[lyr.id];
-
-              return (
-                <div
-                  key={lyr.id}
-                  onClick={() => toggleLayer(lyr.id)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-900/70 hover:bg-slate-800 text-slate-300 flex items-center justify-between text-xs cursor-pointer transition-colors"
-                >
-                  <span>{lyr.label}</span>
-                  {isVisible ? (
-                    <Eye className="w-3.5 h-3.5 text-cyan-400" />
-                  ) : (
-                    <EyeOff className="w-3.5 h-3.5 text-slate-600" />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
         {/* CAMPUS STATUS HUD METRICS (Exact Reference Image 1!) */}
         <div className="space-y-2 pt-2 border-t border-slate-800">
           <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">CAMPUS STATUS</div>
@@ -156,7 +127,14 @@ export const LeftDock = () => {
             </div>
           </div>
         </div>
-
+          </React.Fragment>
+        ) : null}
+        <button
+          onClick={toggleCollapse}
+          className="w-full py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500 text-[10px] font-bold transition-all"
+        >
+          {collapsed ? '▶' : '◀ COLLAPSE'}
+        </button>
       </div>
     </aside>
   );

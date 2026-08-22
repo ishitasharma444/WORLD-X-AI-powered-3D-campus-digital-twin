@@ -19,7 +19,7 @@ import { MiniCampusMap } from './components/ui/MiniCampusMap';
 import { BottomSpatialBar } from './components/ui/BottomSpatialBar';
 
 const MainWorkspace = () => {
-  const { activeMode, incident, selectedBuilding } = useCampus();
+  const { activeMode, incident, selectedBuilding, ui, setUi } = useCampus();
 
   return (
     <div className="relative w-full h-screen overflow-hidden bg-[#06080d] select-none font-sans">
@@ -40,32 +40,53 @@ const MainWorkspace = () => {
       {/* Floating Left Sidebar Dock */}
       <LeftDock />
 
-      {/* Contextual Mode Panels (Right Overlay Sidebar) */}
-      {activeMode === 'emergency' ? (
-        <EmergencyPanel />
-      ) : activeMode === 'events' ? (
-        <EventsPanel />
-      ) : activeMode === 'maintenance' ? (
-        <MaintenancePanel />
-      ) : activeMode === 'measure' ? (
-        <MeasurementOverlay />
-      ) : activeMode === 'analytics' ? (
-        <AnalyticsPanel />
-      ) : (
-        <RightAIPanel />
+      {/* Map Focus Mode: hide floating chrome */}
+      {ui.mapFocus && (
+        <button
+          onClick={() => setUi(prev => ({ ...prev, mapFocus: false }))}
+          className="absolute top-20 right-4 z-40 px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700 text-slate-200 hover:text-white text-xs font-bold backdrop-blur"
+        >
+          EXIT MAP FOCUS
+        </button>
       )}
+
+      {/* Contextual Mode Panels (Right Overlay Sidebar) */}
+      {!ui.mapFocus && (ui.rightCollapsed ? (
+        <button
+          onClick={() => setUi(prev => ({ ...prev, rightCollapsed: false }))}
+          className="absolute top-20 right-2 z-30 px-2 py-4 rounded-l-xl bg-slate-900/90 border border-slate-700 text-slate-300 hover:text-white text-xs font-bold"
+        >
+          ▶
+        </button>
+      ) : (
+        <React.Fragment>
+          {activeMode === 'emergency' ? (
+            <EmergencyPanel />
+          ) : activeMode === 'events' ? (
+            <EventsPanel />
+          ) : activeMode === 'maintenance' ? (
+            <MaintenancePanel />
+          ) : activeMode === 'measure' ? (
+            <MeasurementOverlay />
+          ) : activeMode === 'analytics' ? (
+            <AnalyticsPanel />
+          ) : (
+            <RightAIPanel />
+          )}
+        </React.Fragment>
+      ))}
       
       {/* Show Spatial Inspector if a building is selected in campus mode */}
       {selectedBuilding && activeMode === 'campus' && <SpatialInspector />}
 
       {/* Floating 2D Mini Campus Map */}
-      <MiniCampusMap />
+      {!ui.mapFocus && <MiniCampusMap />}
 
       {/* Live Simulation Timeline Scrubber (Bottom Bar) */}
-      <TimelineBar />
+      {!ui.mapFocus && <TimelineBar />}
 
       {/* Floating Quick Action Spatial Controls */}
-      <BottomSpatialBar />
+      {!ui.mapFocus && <BottomSpatialBar />}
 
       {/* 3D Context Menu on Right Click */}
       <ContextMenu3D />

@@ -3,7 +3,7 @@ import { useCampus } from '../../context/CampusContext';
 import { Building2, Calendar, ShieldAlert, Wrench, BarChart2, Bot, Sun, Moon, Bell } from 'lucide-react';
 
 export const TopNavbar = () => {
-  const { activeMode, setActiveMode, theme, setTheme, clockString } = useCampus();
+  const { activeMode, setActiveMode, theme, setTheme, clockString, ui, setUi } = useCampus();
 
   const modes = [
     { id: 'campus', label: 'CAMPUS', icon: Building2 },
@@ -101,6 +101,22 @@ export const TopNavbar = () => {
           <div className="text-white">{clockString.split('|')[0]}</div>
           <div className="text-[9px] text-slate-400">{clockString.split('|')[1]}</div>
         </div>
+
+        {/* MAP FOCUS TOGGLE */}
+        <button
+          onClick={() => setUi(prev => ({ ...prev, mapFocus: !prev.mapFocus }))}
+          className={`px-2 py-1.5 rounded-lg border text-[10px] font-bold transition-all ${ui.mapFocus ? 'bg-cyan-950 text-cyan-300 border-cyan-500' : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'}`}
+        >
+          {ui.mapFocus ? 'EXIT FOCUS' : 'MAP FOCUS'}
+        </button>
+
+        {/* RIGHT PANEL COLLAPSE */}
+        <button
+          onClick={() => setUi(prev => ({ ...prev, rightCollapsed: !prev.rightCollapsed }))}
+          className={`px-2 py-1.5 rounded-lg border text-[10px] font-bold transition-all ${ui.rightCollapsed ? 'bg-amber-950 text-amber-300 border-amber-500' : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'}`}
+        >
+          {ui.rightCollapsed ? '◀ PANEL' : 'PANEL ▶'}
+        </button>
       </div>
     </header>
   );

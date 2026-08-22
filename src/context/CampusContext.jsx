@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { BUILDINGS_DATA, CAMPUS_GATES, INITIAL_MAINTENANCE_ITEMS, EVENT_SCENARIOS, EMERGENCY_TYPES, PARKING_LOTS, ROAD_NETWORK, CAMPUS_WAYPOINTS } from '../data/nsutCampusData';
+import { getRoofY } from '../data/nsutAssetAnchors';
 
 const INACTIVE_INCIDENT = {
   active: false,
@@ -212,6 +213,12 @@ export const CampusProvider = ({ children }) => {
     vehicleRatio: { cars: 60, bikes: 25, other: 15 }
   });
 
+  // Selected campus event (drives Events panel selection + 3D map marker)
+  const [selectedEvent, setSelectedEvent] = useState(null);
+
+  // Minimal UI layout state (collapse / map focus)
+  const [ui, setUi] = useState({ leftCollapsed: false, rightCollapsed: false, mapFocus: false });
+
   // Traffic & Road Network State
   const [roadState, setRoadState] = useState(ROAD_NETWORK);
   const [maintenanceItems, setMaintenanceItems] = useState(INITIAL_MAINTENANCE_ITEMS);
@@ -336,14 +343,18 @@ export const CampusProvider = ({ children }) => {
     maintenance: maintenanceItems,
     parking: parkingState,
     incidents: incidents.filter(i => i.active),
+    selectedEvent: selectedEvent || null,
+    selectedTarget: selectedTarget || null,
+    selectedBuilding: selectedBuilding || null,
     routes: Object.values(routesState).map(r => ({
       id: r.id,
       name: r.name,
       usesGates: r.usesGates || [],
-      valid: routeValidity[r.id]
+      valid: routeValidity[r.id],
+      points: r.points || []
     })),
     validRouteIds: Object.keys(routeValidity).filter(id => routeValidity[id])
-  }), [gatesState, roadState, maintenanceItems, parkingState, incidents, routesState, routeValidity]);
+  }), [gatesState, roadState, maintenanceItems, parkingState, incidents, routesState, routeValidity, selectedEvent, selectedTarget, selectedBuilding]);
 
   // ====== EFFECT HOOKS ======
   
@@ -453,18 +464,32 @@ export const CampusProvider = ({ children }) => {
   };
 
   // Trigger Emergency Simulation (Fire, Flood, Crowd) — world position comes from the selected target (source of truth)
+  // Fire is lifted ABOVE the GLB roof using the manifest-derived roof anchor for GLB buildings;
+  // buildings without a GLB/anchor keep the procedural fallback via getRoofY.
   const triggerEmergency = (type = 'fire', location, options = {}) => {
     setActiveMode('emergency');
     const target = selectedTarget;
+    // Per-call options (multi-target Emergency Panel) take precedence; otherwise fall back
+    // to the current 3D selection or the configured defaults. This keeps the 3D marker
+    // "Simulate Fire Here" path (which relies on selectedTarget) fully intact.
+    const buildingId = options.buildingId || target?.buildingId || fireConfig.buildingId || 'main_academic';
+
     const worldPosition = options.worldPosition
       || target?.worldPosition
       || (type === 'flood' ? floodConfig.position : fireConfig.position)
       || [0, 14, 0];
 
-    const buildingId = target?.buildingId || fireConfig.buildingId || 'main_academic';
-    const roomId = target?.roomId || fireConfig.roomId || 'room_304';
-    const floorId = target?.floorId ?? fireConfig.floor ?? 3;
-    const locationName = location || target?.semanticName || (type === 'flood' ? floodConfig.locationName : fireConfig.locationName);
+    // Emergency Panel dropdown provides a room-interior position; lift the fire ABOVE the GLB
+    // roof using the manifest-derived anchor (e.g. central_library roof = y16, not a guessed 24).
+    // X/Z stay exactly at the canonical BUILDINGS_DATA position. The 3D marker path
+    // (no options.worldPosition) already fires at the clicked surface height and is left unchanged.
+    const fireWorldPosition = (options.worldPosition && type === 'fire')
+      ? [worldPosition[0], getRoofY(buildingId), worldPosition[2]]
+      : worldPosition;
+
+    const roomId = options.roomId || target?.roomId || fireConfig.roomId || 'room_304';
+    const floorId = options.floorId ?? target?.floorId ?? fireConfig.floor ?? 3;
+    const locationName = options.locationName || location || target?.semanticName || (type === 'flood' ? floodConfig.locationName : fireConfig.locationName);
 
     const newIncident = {
       incidentId: `inc_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
@@ -473,17 +498,18 @@ export const CampusProvider = ({ children }) => {
       buildingId,
       floorId,
       roomId,
-      worldPosition,
+      worldPosition: fireWorldPosition,
       locationName,
+      scope: options.scope || null,
       severity: fireConfig.intensity || 'Critical',
       currentPlan: 'planA',
       planABlocked: false,
       planBBlocked: false,
       hazardRadius: 8,
       smokeOpacity: 0.7,
-      pathPointsPlanA: [worldPosition, [-15, 14, 0], [-15, 0, 10], [0, 0, 110]],
-      pathPointsPlanB: [worldPosition, [15, 14, 0], [25, 0, -20], [-110, 0, -20]],
-      pathPointsPlanC: [worldPosition, [0, 24, 0], [100, 0, -70]],
+      pathPointsPlanA: [fireWorldPosition, [-15, 14, 0], [-15, 0, 10], [0, 0, 110]],
+      pathPointsPlanB: [fireWorldPosition, [15, 14, 0], [25, 0, -20], [-110, 0, -20]],
+      pathPointsPlanC: [fireWorldPosition, [0, 24, 0], [100, 0, -70]],
       timestamp: Date.now(),
       status: 'ACTIVE'
     };
@@ -539,6 +565,18 @@ export const CampusProvider = ({ children }) => {
     setFloodLevel(0);
   };
 
+  // Stop a SINGLE incident by id (other active incidents remain unaffected).
+  const stopIncident = (incidentId) => {
+    setIncidents(prev => {
+      const next = prev.map(i => i.incidentId === incidentId ? { ...i, active: false } : i);
+      if (!next.some(i => i.active)) {
+        setTimeline(t => ({ ...t, isPlaying: false, currentTime: 0 }));
+        setFloodLevel(0);
+      }
+      return next;
+    });
+  };
+
   // Tech Fest Event Simulation (Parking Fill & Gate Bottleneck)
   const triggerTechFestEvent = () => {
     setActiveMode('events');
@@ -555,6 +593,8 @@ export const CampusProvider = ({ children }) => {
       type: "warning",
       targetPos: [-20, 0, 45]
     });
+
+    setSelectedEvent({ id: 'event_techfest', name: eventConfig.name, worldPosition: [70, 0, 30], active: true });
   };
 
   const addNotification = (notif) => {
@@ -653,14 +693,23 @@ export const CampusProvider = ({ children }) => {
       }
     } catch (err) {
       console.warn('Backend connection fallback:', err.message);
+      const activeNow = incidents.filter(i => i.active);
+      const dom = activeNow.length ? activeNow[0].type : null;
+      const affectedNow = activeNow.map(i => i.locationName || i.buildingId || i.type).join(', ');
+      const fbRoute = dom === 'fire' ? 'planB'
+        : (dom === 'flood' || dom === 'earthquake' || dom === 'crowd') ? 'planC'
+        : 'planA';
+      const fbRationale = dom
+        ? `Hazard-aware fallback: ${dom.toUpperCase()} at ${affectedNow || 'active zone'}. Selected ${fbRoute.toUpperCase()} to avoid the affected area.`
+        : 'No active hazard detected; standard primary egress selected.';
       const fallbackData = {
         geminiProposal: { model: 'Gemini 1.5 Flash (Live API)', strategy: 'Primary Mass Evacuation via Main Gate 1', confidence: 95, details: 'Evaluated against campus building parameters.' },
         grokProposal: { model: 'Grok 2.5 Spatial (Live API)', strategy: 'Contingency Egress via Emergency Gate 3', confidence: 93, details: 'Direct API response evaluated against NSUT 145-acre spatial model.' },
         finalDecision: {
-          selectedModel: 'Response Judge (Synthesized)',
-          primaryRoute: 'West Wing -> Emergency Gate 3',
-          rationale: 'Combined Gemini & Grok spatial proposals to ensure safety margin.',
-          actions: ['Open Emergency Gate 3', 'Update 3D Spatial HUD Evacuation Route', 'Redirect crowd from Stairwell B']
+          selectedModel: 'Response Judge (Synthesized, Hazard-Aware Fallback)',
+          primaryRoute: `${fbRoute.toUpperCase()} egress (${dom || 'no-active-hazard'})`,
+          rationale: fbRationale,
+          actions: [`Open ${fbRoute.toUpperCase()} egress`, 'Update 3D Spatial HUD Evacuation Route', 'Redirect crowd from affected zone']
         }
       };
       const validated = validateAiDecisionAgainstWorldState(fallbackData, gatesState, routeValidity, routesState);
@@ -683,6 +732,7 @@ export const CampusProvider = ({ children }) => {
     <CampusContext.Provider value={{
       appPhase, setAppPhase,
       activeMode, setActiveMode,
+      ui, setUi,
       theme, setTheme,
       selectedBuilding, setSelectedBuilding, selectBuilding,
       selectedFloor, setSelectedFloor,
@@ -700,6 +750,8 @@ export const CampusProvider = ({ children }) => {
       floodConfig, setFloodConfig,
       eventConfig, setEventConfig,
       parkingConfig, setParkingConfig,
+      selectedEvent, setSelectedEvent,
+      EVENT_SCENARIOS,
       routesState, setRoutesState,
       activeSelectedRoute, setActiveSelectedRoute,
       routeValidity, getWorldState,
@@ -711,7 +763,7 @@ export const CampusProvider = ({ children }) => {
       clockString,
       incidentTarget, setIncidentTarget,
       miniMapOpen, setMiniMapOpen,
-      incident, incidents, setIncidents, triggerEmergency, blockPlanARoute, blockPlanBRoute, stopEmergency,
+      incident, incidents, setIncidents, triggerEmergency, blockPlanARoute, blockPlanBRoute, stopEmergency, stopIncident,
       selectedTarget, setSelectedTarget,
       floodLevel, setFloodLevel,
       parkingState, setParkingState, triggerTechFestEvent,

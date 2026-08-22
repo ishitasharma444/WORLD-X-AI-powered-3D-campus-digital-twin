@@ -223,6 +223,7 @@ export const EVENT_SCENARIOS = [
     date: "Tomorrow (09:00 AM - 10:00 PM)",
     expectedAttendance: 4000,
     primaryVenue: "Student Activity Center & Main Academic Lawn",
+    worldPosition: [70, 0, 30],
     crowdRiskLevel: "HIGH CONGESTION PREDICTED",
     keyGates: ["Gate 1", "Gate 2"],
     congestedZones: ["SAC Entrance", "Radial Junction 2", "Main Academic Quad"],
